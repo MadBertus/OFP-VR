@@ -23,10 +23,11 @@ void Camera::SetPerspective(Coord cNear, Coord cFar, Coord cLeft, Coord cTop)
 }
 
 void Camera::SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
-                                    bool fullViewport)
+                                    bool fullViewport, bool expandXRCullFrustum)
 {
     _cNear = cNear, _cFar = cFar, _cLeft = left, _cRight = right, _cTop = up, _cBottom = down;
     _useFullViewport = fullViewport;
+    _expandXRCullFrustum = expandXRCullFrustum;
     _cAddNear = cNear;
     _cAddFar = cFar;
 }
@@ -127,13 +128,18 @@ void Camera::Adjust(Engine* engine)
     // OpenXR eye edge between head poses; rejecting its whole bounding sphere
     // against the exact eye plane causes narrow blank strips and popping.
     // Extra geometry is still clipped by the actual projection when rasterized.
-    const Coord cullMargin = _useFullViewport ? 1.04f : 1.0f;
-    Vector3 pl(+1, 0, _cLeft * cullMargin);
-    Vector3 pt(0, +1, _cTop * cullMargin);
+    // Per-eye headset poses can move several pixels between simulation and
+    // render, especially near the display edge. Keep a wider visibility
+    // envelope for XR while leaving the submitted projection unchanged.
+    const Coord horizontalCullMargin = _expandXRCullFrustum ? 1.25f : 1.0f;
+    const Coord topCullMargin = _expandXRCullFrustum ? 1.25f : 1.0f;
+    const Coord bottomCullMargin = _expandXRCullFrustum ? 1.60f : 1.0f;
+    Vector3 pl(+1, 0, _cLeft * horizontalCullMargin);
+    Vector3 pt(0, +1, _cTop * topCullMargin);
     pl.Normalize();
     pt.Normalize();
-    Vector3 pr(-1, 0, _cRight * cullMargin);
-    Vector3 pb(0, -1, _cBottom * cullMargin);
+    Vector3 pr(-1, 0, _cRight * horizontalCullMargin);
+    Vector3 pb(0, -1, _cBottom * bottomCullMargin);
 
     Vector3Val pos = Position();
 
@@ -150,7 +156,12 @@ void Camera::Adjust(Engine* engine)
     float nearClip = floatMax(_cNear, _cAddNear);
     float farClip = floatMin(_cFar, _cAddFar);
 
-    _nClipPlane = Plane(Direction(), pos + Direction() * nearClip);
+    // Keep XR objects just behind and below the tracked camera in the CPU
+    // visibility envelope. The submitted projection still uses _cNear, so
+    // actual raster clipping is unchanged; this only avoids rejecting whole
+    // object bounds as the HMD moves close to the floor or geometry.
+    const Coord cullNearClip = _expandXRCullFrustum ? -1.5f : nearClip;
+    _nClipPlane = Plane(Direction(), pos + Direction() * cullNearClip);
     _fClipPlane = Plane(-Direction(), pos + Direction() * farClip);
 
 #if 1

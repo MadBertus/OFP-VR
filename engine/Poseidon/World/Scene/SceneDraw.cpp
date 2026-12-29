@@ -372,6 +372,13 @@ void Scene::DrawFlares()
         {
             secondary = camObj->HasFlares(camType);
         }
+        // The extra lens-ghost chain is composed in 2D screen space. In VR it
+        // can read as multiple suns across the eyes, so keep the single sun
+        // flare sprite and omit the secondary ghosts for each eye.
+        if (GEngine && GEngine->IsStereoRendering())
+        {
+            secondary = false;
+        }
         Vector3 lightDir = MainLight()->SunDirection();
         Color lightColor = MainLight()->SunColor() * (1 - night) * vis;
 

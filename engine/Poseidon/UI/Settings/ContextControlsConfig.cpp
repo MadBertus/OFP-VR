@@ -15,7 +15,7 @@ namespace Poseidon
 {
 namespace
 {
-constexpr int kContextControlsVersion = 8;
+constexpr int kContextControlsVersion = 12;
 constexpr int kXRLeft = 0;
 constexpr int kXRRight = 1;
 constexpr int kGamepadButtonA = 0;
@@ -150,25 +150,66 @@ void RemoveXRBindings(InputProfile& profile, UserAction action)
     }
 }
 
-// OpenXR defaults use the right trigger/select for fire, right A for optics,
-// right B for Person View, and left X/Y for Reload/Weapon Toggle.
+void RemoveXRButtonFromAllActions(InputProfile& profile, int hand, XRButton button)
+{
+    const InputCode code = InputCode::XRBtn(hand, static_cast<int>(button));
+    for (int action = 0; action < UAN; ++action)
+        profile.Unbind(static_cast<UserAction>(action), code);
+}
+
+// OpenXR defaults use right trigger/select for fire, right A for optics,
+// right B for reload, right grip for the selected contextual action, and left
+// X for weapon toggle. Keyboard and physical gamepad bindings stay independent.
 void ApplyXRCombatDefaults(InputProfile& profile)
 {
+    RemoveXRButtonFromAllActions(profile, kXRRight, XRButton::Secondary);
+    RemoveXRButtonFromAllActions(profile, kXRRight, XRButton::GripClick);
+    RemoveXRBindings(profile, UAFire);
     RemoveXRBindings(profile, UAAction);
     RemoveXRBindings(profile, UAOptics);
+    RemoveXRBindings(profile, UAPersonView);
+    RemoveXRBindings(profile, UAReloadMagazine);
+    RemoveXRBindings(profile, UAToggleWeapons);
     BindXRButton(profile, UAFire, kXRRight, XRButton::Select);
+    BindXRButton(profile, UAAction, kXRRight, XRButton::GripClick);
     BindXRButton(profile, UAOptics, kXRRight, XRButton::Primary);
-    BindXRButton(profile, UAPersonView, kXRRight, XRButton::Secondary);
-    BindXRButton(profile, UAReloadMagazine, kXRLeft, XRButton::Primary);
-    BindXRButton(profile, UAToggleWeapons, kXRLeft, XRButton::Secondary);
+    BindXRButton(profile, UAReloadMagazine, kXRRight, XRButton::Secondary);
+    BindXRButton(profile, UAToggleWeapons, kXRLeft, XRButton::Primary);
+}
+
+void ApplyXRMapDefaults(InputProfile& profile)
+{
+    RemoveXRBindings(profile, UAMapZoomIn);
+    RemoveXRBindings(profile, UAMapZoomOut);
+    // CWR input Y is positive down. Pushing down zooms in; pushing up zooms out.
+    BindXRAxis(profile, UAMapZoomIn, kXRRight, XRAxis::ThumbstickY, 1.0f);
+    BindXRAxis(profile, UAMapZoomOut, kXRRight, XRAxis::ThumbstickY, -1.0f);
+}
+
+void ApplyXRMapToggleDefaults(InputProfile& profile)
+{
+    RemoveXRBindings(profile, UAMap);
+    // Quest Touch Y (left Secondary) opens/closes the map. The Frame D-pad
+    // right receives its own OpenXR button so D-pad down remains independent.
+    BindXRButton(profile, UAMap, kXRLeft, XRButton::Secondary);
+    BindXRButton(profile, UAMap, kXRLeft, XRButton::DpadRight);
 }
 
 void ApplyXRInfantryDefaults(InputProfile& profile)
 {
+    // On foot, UAMoveLeft/Right turn the body while UATurnLeft/Right provide
+    // lateral movement. Keep the left stick horizontal axis on the latter so
+    // the VR stick strafes instead of competing with right-stick turning.
+    RemoveXRBindings(profile, UAMoveLeft);
+    RemoveXRBindings(profile, UAMoveRight);
+    RemoveXRBindings(profile, UATurnLeft);
+    RemoveXRBindings(profile, UATurnRight);
+    RemoveXRBindings(profile, UATurbo);
     BindXRAxis(profile, UAMoveForward, kXRLeft, XRAxis::ThumbstickY, -1.0f);
     BindXRAxis(profile, UAMoveBack, kXRLeft, XRAxis::ThumbstickY, 1.0f);
-    BindXRAxis(profile, UAMoveLeft, kXRLeft, XRAxis::ThumbstickX, -1.0f);
-    BindXRAxis(profile, UAMoveRight, kXRLeft, XRAxis::ThumbstickX, 1.0f);
+    BindXRAxis(profile, UATurnLeft, kXRLeft, XRAxis::ThumbstickX, -1.0f);
+    BindXRAxis(profile, UATurnRight, kXRLeft, XRAxis::ThumbstickX, 1.0f);
+    BindXRButton(profile, UATurbo, kXRLeft, XRButton::ThumbstickClick);
     BindXRAxis(profile, UAAimUp, kXRRight, XRAxis::ThumbstickY, -1.0f);
     BindXRAxis(profile, UAAimDown, kXRRight, XRAxis::ThumbstickY, 1.0f);
     BindXRAxis(profile, UAAimLeft, kXRRight, XRAxis::ThumbstickX, -1.0f);
@@ -186,10 +227,13 @@ void ApplyXRDriverDefaults(InputProfile& profile)
 void ApplyXRContextDefaults(InputContext ctx, InputProfile& profile)
 {
     ApplyXRCombatDefaults(profile);
+    ApplyXRMapToggleDefaults(profile);
     if (ctx == InputContext::Infantry)
         ApplyXRInfantryDefaults(profile);
     else if (ctx == InputContext::CarDriver || ctx == InputContext::TankDriver || ctx == InputContext::ShipDriver)
         ApplyXRDriverDefaults(profile);
+    else if (ctx == InputContext::Map || ctx == InputContext::Editor)
+        ApplyXRMapDefaults(profile);
 }
 
 void ApplyCommonGamepadDefaults(InputProfile& profile)
@@ -420,6 +464,47 @@ bool ContextControlsConfig::Load(const std::string& path)
     if (version < 8)
         for (int c = 0; c < ContextCount; ++c)
             ApplyXRCombatDefaults(profiles[c]);
+
+    // Version 9 moves reload to right B, reserves right grip for the selected
+    // contextual action, and adds right-stick Y map/editor zoom. Rewrite only
+    // XR entries so saved keyboard, mouse, and physical gamepad bindings stay.
+    if (version < 9)
+        for (int c = 0; c < ContextCount; ++c)
+        {
+            const InputContext ctx = static_cast<InputContext>(c);
+            ApplyXRCombatDefaults(profiles[c]);
+            if (ctx == InputContext::Map || ctx == InputContext::Editor)
+                ApplyXRMapDefaults(profiles[c]);
+        }
+
+    // Version 10 maps left Quest Y / Frame D-pad-right to the map and makes
+    // right-stick down zoom in. Rewrite only XR bindings, preserving desktop
+    // and physical gamepad mappings from the user's saved profiles.
+    if (version < 10)
+        for (int c = 0; c < ContextCount; ++c)
+        {
+            const InputContext ctx = static_cast<InputContext>(c);
+            ApplyXRMapToggleDefaults(profiles[c]);
+            if (ctx == InputContext::Map || ctx == InputContext::Editor)
+                ApplyXRMapDefaults(profiles[c]);
+        }
+
+    // Version 11 reserves Quest Y / Frame D-pad-right for Map. Move the
+    // weapon-toggle default to Quest X (left Primary) so one press has one
+    // action on Touch controllers.
+    if (version < 11)
+        for (int c = 0; c < ContextCount; ++c)
+        {
+            InputProfile& profile = profiles[c];
+            RemoveXRBindings(profile, UAToggleWeapons);
+            BindXRButton(profile, UAToggleWeapons, kXRLeft, XRButton::Primary);
+        }
+
+    // Version 12 maps horizontal left-stick movement to on-foot strafe and
+    // reserves left-stick click as a held run modifier. Keep all non-XR
+    // bindings from the user's saved profiles.
+    if (version < 12)
+        ApplyXRInfantryDefaults(profiles[static_cast<int>(InputContext::Infantry)]);
 
     return true;
 }

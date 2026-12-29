@@ -24,6 +24,39 @@ namespace Poseidon
 {
 using namespace Foundation;
 
+namespace
+{
+// Match the render-side head-optics alignment: weapon muzzle axes are not
+// guaranteed to be the proxy's +Z axis. Keep the proxy origin fixed while
+// rotating its basis so muzzle position and shot direction use the same pose.
+void AlignGameplayWeaponMuzzle(Matrix4& weaponTransform, Vector3Val muzzleDirection, Vector3Val targetDirection,
+                               Vector3Val targetUp)
+{
+    Vector3 currentDirection = weaponTransform.Rotate(muzzleDirection).Normalized();
+    Vector3 currentUp = weaponTransform.DirectionUp();
+    currentUp -= currentDirection * (currentUp * currentDirection);
+    if (currentUp.SquareSize() < 0.000001f)
+    {
+        currentUp = VUp - currentDirection * (VUp * currentDirection);
+    }
+    currentUp.Normalize();
+
+    Vector3 wantedDirection = targetDirection.Normalized();
+    Vector3 wantedUp = targetUp - wantedDirection * (targetUp * wantedDirection);
+    if (wantedUp.SquareSize() < 0.000001f)
+    {
+        wantedUp = currentUp - wantedDirection * (currentUp * wantedDirection);
+    }
+    wantedUp.Normalize();
+
+    Matrix3 currentFrame(MDirection, currentDirection, currentUp);
+    Matrix3 wantedFrame(MDirection, wantedDirection, wantedUp);
+    Matrix3 correction = wantedFrame * currentFrame.InverseRotation();
+    weaponTransform.SetDirectionAndUp(correction * weaponTransform.Direction(),
+                                      correction * weaponTransform.DirectionUp());
+}
+} // namespace
+
 void Man::AimHeadForward()
 {
     _headYRotWanted = 0;
@@ -480,7 +513,13 @@ Vector3 Man::GetWeaponRelDirection(int weapon) const
             const MuzzleType* muzzle = GetMagazineSlot(weapon)._muzzle;
             Vector3Val dir = muzzle->_muzzleDir;
 
-            Matrix4Val animTrans = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            const int level = _shape->FindMemoryLevel();
+            // AnimateProxyMatrix dispatches to Man::AnimateMatrix, which
+            // already carries the tracked-hand delta into the active weapon
+            // proxy. Do not apply _vrRightHandDelta again here: doing so made
+            // the firing ray disagree with the visible barrel by one extra
+            // controller rotation.
+            Matrix4 animTrans = AnimateProxyMatrix(level, proxy);
             const auto& xr = InputSubsystem::Instance().GetXRInputSource();
             if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
                 GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
@@ -637,19 +676,24 @@ Vector3 Man::GetWeaponPoint(int weapon) const
         {
             Shape* proxyContainer = _shape->MemoryLevel();
             const ProxyObject& proxy = proxyContainer->Proxy(weaponIndex);
-            Matrix4 animTrans = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            const int level = _shape->FindMemoryLevel();
+            // AnimateProxyMatrix already contains Man::AnimateMatrix's VR
+            // hand adjustment, matching the rendered proxy transform.
+            Matrix4 animTrans = AnimateProxyMatrix(level, proxy);
+
+            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
 
             const MuzzleType* muzzle = GetMagazineSlot(weapon)._muzzle;
             Vector3Val pos = muzzle->_muzzlePos;
 
-            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
             if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
                 GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
                 GScene->GetCamera())
             {
-                animTrans.SetDirectionAndUp(
-                    DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized(),
-                    DirectionWorldToModel(GScene->GetCamera()->DirectionUp()).Normalized());
+                AlignGameplayWeaponMuzzle(
+                    animTrans, muzzle->_muzzleDir,
+                    DirectionWorldToModel(GScene->GetCamera()->Direction()),
+                    DirectionWorldToModel(GScene->GetCamera()->DirectionUp()));
             }
 
             return animTrans.FastTransform(pos);
@@ -954,6 +998,29 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
                 float fov = GScene->GetCamera()->Left();
                 CameraType camType = GWorld->GetCameraType();
                 AdjustWeapon(weapon, camType, fov, dir);
+            }
+
+            // Record the nominal post-adjustment ray for VR fire. The shot
+            // still receives the weapon's normal random dispersion afterward.
+            // This helps compare the controller marker, weapon shadow, and
+            // bullet path without logging every round in a burst.
+            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
+            static UITime lastVrFireTrace;
+            if (xr.active && IsLocal() && Glob.uiTime - lastVrFireTrace >= 0.5f)
+            {
+                lastVrFireTrace = Glob.uiTime;
+                const Vector3 shotOrigin = PositionModelToWorld(pos);
+                Vector3 shotDirection;
+                DirectionModelToWorld(shotDirection, dir);
+                shotDirection.Normalize();
+                const Vector3 headDirection = GScene && GScene->GetCamera()
+                                                  ? GScene->GetCamera()->Direction()
+                                                  : VZero;
+                LOG_INFO(Physics,
+                         "OpenXR fire ray: opticsMode={} cameraType={} muzzle=({:.3f},{:.3f},{:.3f}) shotD=({:.4f},{:.4f},{:.4f}) headD=({:.4f},{:.4f},{:.4f})",
+                         USER_CONFIG.vrOpticsAimMode, GWorld ? static_cast<int>(GWorld->GetCameraType()) : -1,
+                         shotOrigin.X(), shotOrigin.Y(), shotOrigin.Z(), shotDirection.X(), shotDirection.Y(),
+                         shotDirection.Z(), headDirection.X(), headDirection.Y(), headDirection.Z());
             }
 
             fired = FireMGun(weapon, pos, dir, target);

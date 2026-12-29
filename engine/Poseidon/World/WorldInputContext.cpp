@@ -161,14 +161,17 @@ InputContextResolution World::ResolveInputContextResolution() const
         result.context = InputContext::Editor;
         return result;
     }
+    // Both the player's toggle and a mission force-map should use map
+    // bindings, including the XR held-right-mouse input for drag panning. A
+    // visible map also owns the pointer when a mission options layer exists.
+    if (HasMap())
+    {
+        result.context = InputContext::Map;
+        return result;
+    }
     if (HasOptions())
     {
         result.context = InputContext::Menu;
-        return result;
-    }
-    if (_showMap)
-    {
-        result.context = InputContext::Map;
         return result;
     }
     if (!PlayerManual())

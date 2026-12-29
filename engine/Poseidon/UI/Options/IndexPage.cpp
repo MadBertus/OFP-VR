@@ -10,7 +10,7 @@
 #include <Poseidon/UI/Options/DifficultyPage.hpp>
 #include <Poseidon/UI/Options/GraphicsPage.hpp>
 #include <Poseidon/UI/Options/GamePage.hpp>
-#include <Poseidon/UI/Options/VRSettingsPage.hpp>
+#include <Poseidon/UI/Options/VR/VRSettingsPage.hpp>
 
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/UI/DisplayUI.hpp>

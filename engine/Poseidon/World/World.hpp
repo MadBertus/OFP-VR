@@ -212,6 +212,20 @@ class World
 	// targets must use this shared base in both eye passes.
 	Matrix4 _stereoBaseCameraTransform;
 	bool _stereoBaseCameraTransformValid = false;
+	// Prior base-camera pose for a cutscene comfort vignette. This excludes
+	// headset movement and follows authored camera motion only.
+	Vector3 _vrCutscenePreviousCameraPosition;
+	Vector3 _vrCutscenePreviousCameraDirection;
+	Vector3 _vrCutscenePreviousCameraUp;
+	bool _vrCutsceneCameraSampleValid = false;
+	// Shared VR movement-vignette envelope for player locomotion and authored
+	// camera motion. The normalized strength is independent of the user setting
+	// so it can ease in/out without changing the configured maximum coverage.
+	float _vrVignetteMotionFactor = 0.0f;
+	float _vrVignetteFadeStartFactor = 0.0f;
+	float _vrVignetteFadeRemaining = 0.0f;
+	float _vrVignetteHoldRemaining = 0.0f;
+	bool _vrVignetteFadeActive = false;
 	// Smooth VR crouch is a virtual camera height above the terrain. It starts
 	// from the current first-person camera height each time VR/on-foot control
 	// becomes active, then the right stick adjusts it continuously.

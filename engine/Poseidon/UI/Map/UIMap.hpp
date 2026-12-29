@@ -378,6 +378,7 @@ public:
 	bool OnKeyUp(unsigned nChar, unsigned nRepCnt, unsigned nFlags) override;
 	void OnDraw(EntityAI *vehicle, float alpha) override;
 	void OnSimulate(EntityAI *vehicle) override;
+	ControllerUiScene GetControllerUiScene() const override;
 
 	void OnButtonClicked(int idc) override;
 	void OnHTMLLink(int idc, RString link) override;

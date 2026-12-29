@@ -240,6 +240,7 @@ class InputSubsystem
     const InputProfile& GetProfile(InputContext ctx) const;
     bool IsBindingActive(UserAction action, InputCode code, bool checkFocus = true) const;
     void SetXRInputSource(XRInputSource state);
+    void SetXRUiPointer(float x, float y, const std::array<float, 3>& rayEnd);
     const XRInputSource& GetXRInputSource() const { return xrInput_; }
     void SetXRActionMenuActive(bool active) { xrActionMenuActive_ = active; }
     bool ConsumeXRButtonPress(int hand, int button);
@@ -273,7 +274,7 @@ class InputSubsystem
     bool xrActionMenuActive_ = false;
     int xrStanceStep_ = 0;
     bool xrStanceFlickLatched_ = false;
-    float xrAxisBigLast_[2][static_cast<unsigned>(XRAxis::Count)]{};
+    // One-frame threshold edges consumed by binding capture and contextual UI.
     bool xrAxisBigActive_[2][static_cast<unsigned>(XRAxis::Count)]{};
 
     // Synthetic harness input (see above).  N_JOYSTICK_BUTTONS and

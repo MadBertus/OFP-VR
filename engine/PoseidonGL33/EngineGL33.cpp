@@ -395,7 +395,7 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
 #ifdef _WIN32
     if (!_glContext)
     {
-        // Keep flat mode available on older hardware that cannot create 4.1.
+        // Keep flat mode available on older hardware that cannot create 4.3.
         LOG_WARN(Graphics, "GL33: OpenGL 4.3 context unavailable; retrying with 3.3: {}", SDL_GetError());
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);

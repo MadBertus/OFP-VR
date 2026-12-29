@@ -229,7 +229,7 @@ void ProcessMouse_SDL(DWORD timeDelta)
     // In VR, the currently active controller's aim pose intersects the
     // head-locked HUD plane. Feed that position through the normal UI cursor.
     const XRInputSource& xr = InputSubsystem::Instance().GetXRInputSource();
-    if (xr.rightMenuEscapePressed)
+    if (xr.rightMenuEscapePressed || xr.leftMenuEscapePressed)
     {
         const DWORD now = GlobalTickCount();
         SDLInput_BufferKeyEvent(SDL_SCANCODE_ESCAPE, true, now);
@@ -292,6 +292,23 @@ void ProcessMouse_SDL(DWORD timeDelta)
 
     bool markKeyboardTurn = GInput.mouse.Update(GInput.cursor, GInput.gameFocusLost, GInput.lookAroundEnabled,
                                                 Glob.uiTime, clampPtr, cursorAspectRatio, aimAspectRatio);
+
+    if (pointerScene && xr.uiAimRayValid && xr.uiAimPlaneHalfWidth > 0.0f &&
+        xr.uiAimPlaneHalfHeight > 0.0f)
+    {
+        // The OpenXR intersection is mapped to the logical screen before
+        // MouseState applies the legacy UI safe-area clamp. Rebuild the beam
+        // endpoint from the cursor that will actually be drawn, including the
+        // clamp and any same-frame pointer motion.
+        const float cursorX = fmaxf(-1.0f, fminf(1.0f, GInput.cursor.cursorX));
+        const float cursorY = fmaxf(-1.0f, fminf(1.0f, GInput.cursor.cursorY));
+        const Vector3 planeCenter(xr.uiAimPlaneCenter[0], xr.uiAimPlaneCenter[1], xr.uiAimPlaneCenter[2]);
+        const Vector3 planeRight(xr.uiAimPlaneRight[0], xr.uiAimPlaneRight[1], xr.uiAimPlaneRight[2]);
+        const Vector3 planeDown(xr.uiAimPlaneDown[0], xr.uiAimPlaneDown[1], xr.uiAimPlaneDown[2]);
+        const Vector3 rayEnd = planeCenter + planeRight * (cursorX * xr.uiAimPlaneHalfWidth) +
+                               planeDown * (cursorY * xr.uiAimPlaneHalfHeight);
+        InputSubsystem::Instance().SetXRUiPointer(cursorX, cursorY, {rayEnd.X(), rayEnd.Y(), rayEnd.Z()});
+    }
 
     if (markKeyboardTurn)
         GInput.keyboard.turnLastActive = Glob.uiTime;

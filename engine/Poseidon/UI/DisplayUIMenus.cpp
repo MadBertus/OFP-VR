@@ -1031,6 +1031,11 @@ bool DisplayMission::DoControllerUiAction(ControllerUiAction action)
 
 ControllerUiScene DisplayMission::GetControllerUiScene() const
 {
+    // The map is drawn by World rather than as a child display. Report its
+    // pointer-capable scene while open so ProcessMouse routes the tracked
+    // controller ray to the map and right-stick hold can pan it like RMB.
+    if (GWorld && GWorld->HasMap())
+        return MapControllerScene();
     return Child() || _msgBox ? PauseMenuControllerScene() : GameplayControllerScene();
 }
 

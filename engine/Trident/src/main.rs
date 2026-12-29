@@ -146,7 +146,7 @@ enum Commands {
 
     /// Interactive SQF REPL — evaluate expressions on a live game instance
     Console {
-        /// Path to game directory (containing `PoseidonGame` binary)
+        /// Path to game directory (containing `PoseidonGame`, `OFP-VR`, or another supported game binary)
         #[arg(long, env = "OFPR_GAME_DIR")]
         game_dir: String,
 

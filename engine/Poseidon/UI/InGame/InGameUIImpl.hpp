@@ -177,6 +177,17 @@ public:
 	CStatic *cargoAmmo;
 	CStatic *weapon;
 	CStatic *ammo;
+	// Resource-authored status-panel anchors, retained so VR can move the full
+	// panel toward the visible center without accumulating offsets each frame.
+	float _backgroundBaseX = 0.0f;
+	float _backgroundBaseY = 0.0f;
+	float _backgroundBaseW = 0.0f;
+	float _backgroundBaseH = 0.0f;
+	float _weaponBaseX = 0.0f;
+	float _weaponBaseY = 0.0f;
+	float _ammoBaseX = 0.0f;
+	float _ammoBaseY = 0.0f;
+	bool _statusBaseValid = false;
 
 	CStatic *background;
 public:
@@ -184,6 +195,7 @@ public:
 	DisplayUnitInfo(ControlsContainer *parent);
 	void InitControls();
 	void Reload(const ParamEntry &clsEntry);
+	void PositionWeaponStatusForVR(bool stereo);
 	Control *OnCreateCtrl(int type, int idc, const ParamEntry &cls) override;
 };
 
@@ -317,19 +329,9 @@ class InGameUI: public AbstractUI
 	Vector3 _endSelection;
 
 	UIActions _actions;
-	Foundation::Time _lastXRGripPressTime;
-	Foundation::Time _xrGripExtendedSearchUntil;
-	Foundation::Time _xrClimbLastUpdate;
-	Vector3 _xrClimbLastHandModel;
 	Foundation::Time _xrLeftClimbLastUpdate;
 	Vector3 _xrLeftClimbLastHandModel;
-	OLink<Person> _xrGrabbedPerson;
-	Vector3 _xrGrabLocalPoint;
-	bool _xrGripTapPending = false;
-	bool _xrGripSearchPending = false;
-	bool _xrClimbLatched = false;
 	bool _xrLeftClimbLatched = false;
-	bool _xrGrabIsDeadBody = false;
 
 	public:
 	InGameUI();

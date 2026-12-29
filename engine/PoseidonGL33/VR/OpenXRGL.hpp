@@ -19,6 +19,15 @@
 #ifndef XR_USE_PLATFORM_WIN32
 #define XR_USE_PLATFORM_WIN32
 #endif
+#elif defined(__linux__)
+#ifndef XR_USE_PLATFORM_XLIB
+#define XR_USE_PLATFORM_XLIB
+#endif
+#ifndef XR_USE_PLATFORM_WAYLAND
+#define XR_USE_PLATFORM_WAYLAND
+#endif
+#include <X11/Xlib.h>
+#include <GL/glx.h>
 #endif
 #ifndef XR_USE_GRAPHICS_API_OPENGL
 #define XR_USE_GRAPHICS_API_OPENGL
@@ -50,6 +59,8 @@ struct OpenXRHandState
     bool primary = false;
     bool secondary = false;
     bool thumbstickClick = false;
+    bool gripClick = false;
+    bool dpadRight = false;
     float trigger = 0.0f;
     float squeeze = 0.0f;
     float thumbstickX = 0.0f;
@@ -68,7 +79,7 @@ struct OpenXRInputState
 // are called on the SDL/OpenGL render thread while its GL context is current.
 class OpenXRGL
 {
-public:
+  public:
     OpenXRGL() = default;
     ~OpenXRGL();
     OpenXRGL(const OpenXRGL&) = delete;
@@ -84,6 +95,11 @@ public:
     bool BeginFrame(std::array<OpenXREye, 2>& eyes);
     bool SyncActions();
     const OpenXRInputState& GetInputState() const { return _inputState; }
+    const std::string& GetActiveInteractionProfile(Poseidon::XRHand hand) const
+    {
+        return _activeInteractionProfiles[static_cast<size_t>(hand)];
+    }
+    const std::string& GetSystemName() const { return _systemName; }
     const std::vector<uint8_t>& GetControllerModelGlb(Poseidon::XRHand hand) const
     {
         return _controllerModelGlb[static_cast<size_t>(hand)];
@@ -108,7 +124,9 @@ public:
     bool IsRequested() const { return _requested; }
     void Shutdown() { Destroy(); }
 
-private:
+  private:
+    static constexpr uint32_t kEyeCount = 2;
+
     struct Swapchain
     {
         XrSwapchain handle = XR_NULL_HANDLE;
@@ -130,6 +148,7 @@ private:
     void ReadActions(XrTime displayTime);
     void DestroySwapchains();
     void Destroy();
+    void UpdateCurrentInteractionProfiles();
     bool FailXR(XrResult result, const char* operation);
 
     XrInstance _instance = XR_NULL_HANDLE;
@@ -146,6 +165,7 @@ private:
     XrAction _gripClickAction = XR_NULL_HANDLE;
     XrAction _thumbstickAction = XR_NULL_HANDLE;
     XrAction _thumbstickClickAction = XR_NULL_HANDLE;
+    XrAction _dpadRightAction = XR_NULL_HANDLE;
     XrAction _gripPoseAction = XR_NULL_HANDLE;
     XrAction _aimPoseAction = XR_NULL_HANDLE;
     XrAction _hapticAction = XR_NULL_HANDLE;
@@ -158,14 +178,16 @@ private:
     std::array<bool, 2> _controllerRenderModelPoseValid{};
     OpenXRInputState _inputState{};
     std::array<std::vector<uint8_t>, 2> _controllerModelGlb{};
+    std::array<std::string, 2> _activeInteractionProfiles{};
+    std::string _systemName;
     XrSessionState _sessionState = XR_SESSION_STATE_UNKNOWN;
-    std::array<Swapchain, 2> _swapchains{};
+    std::array<Swapchain, kEyeCount> _swapchains{};
     bool _monoscopicQuadEnabled = false;
     XrPosef _monoscopicQuadPose{};
     float _monoscopicQuadWidth = 0.0f;
     float _monoscopicQuadHeight = 0.0f;
-    std::array<XrView, 2> _views{};
-    std::array<XrCompositionLayerProjectionView, 2> _projectionViews{};
+    std::array<XrView, kEyeCount> _views{};
+    std::array<XrCompositionLayerProjectionView, kEyeCount> _projectionViews{};
     XrFrameState _frameState{XR_TYPE_FRAME_STATE};
     bool _initialized = false;
     bool _requested = false;
@@ -199,6 +221,8 @@ private:
     bool _eyeBound = false;
     GLint _previousFramebuffer = 0;
     GLint _previousViewport[4] = {0, 0, 0, 0};
+    GLboolean _previousScissorEnabled = GL_FALSE;
+    GLint _previousScissorBox[4] = {0, 0, 0, 0};
 };
 
 } // namespace Poseidon::GL33

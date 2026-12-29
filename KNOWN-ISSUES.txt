@@ -1,0 +1,112 @@
+OFP-VR known issues
+===================
+
+This list contains currently open defects and validation gaps. Items that are
+already fixed or accepted have been removed. Build 0.124 still needs headset
+verification.
+
+1. OPEN — VR controller bindings are incomplete.
+   Right B reloads, right grip activates the highlighted contextual action,
+   and right-stick Y scrolls the action menu. Build 0.117 routes held right
+   stick-click to mission, briefing, and editor maps while preserving ordinary
+   menu input outside a briefing map. Verify those map paths in headset.
+   Monado 0.124 rejected its simple, Touch, Microsoft, and Index profiles, so
+   this preview could not exercise controller input.
+   Quest left Y / Steam Frame left D-pad-right toggles the map, while left X
+   toggles weapons. Other actions and controller profiles still need complete,
+   consistent mappings.
+   Quest Touch left Menu now emits Escape on tap and the player-view toggle on
+   a 550 ms hold, matching the Steam Frame right Menu behavior.
+   Direct grip pickup/drop, vehicle entry/exit, human/corpse grabbing, and
+   right-hand geometry climbing are not implemented. A body-drag IK target hook
+   exists, but no grip interaction currently calls it. Left-hand geometry
+   climbing remains available.
+
+2. OPEN — VR controller projection still needs correction.
+   Bundled WebXR Input Profile GLBs now cover Meta Quest Touch Plus and Oculus
+   Touch V3 when the active OpenXR profile identifies those controllers. Build
+   0.122 temporarily hides controller meshes and the thick 3D aim ray in all
+   scenes because their projection and cutscene visibility are still wrong.
+   Controller input and the separate UI cursor remain active. Re-enable the
+   visuals after controller projection and cutscene gating are corrected.
+   Captures 2–4 measure about 10 cm between grip and aim origins; they do not
+   justify translating the model root. Other profiles still rely on runtime
+   models or the procedural fallback when visuals return.
+
+3. EXPERIMENTAL — irons and scope aiming.
+   Right-hand aiming is the default and has been the more reliable mode in
+   headset use. Head-based aiming remains experimental: the 0.110 change aligns
+   the weapon's muzzle axis and firing origin with the HMD direction, but hit
+   registration and the sight pose still need validation. The player's head
+   mesh is not drawn by the local gunner optics path, so it is not blocking the
+   centered sight there. Build 0.123 removes a duplicate VR hand transform from
+   the muzzle point and firing direction; verify that the visible barrel,
+   I-shaped cursor, and bullet impact now agree. The bracket-shaped controller
+   aim cursor is a separate OpenXR aim ray. Build 0.123 logs its ray and
+   per-eye projected position during paired captures; its vertical offset still
+   needs headset calibration. Press the left controller trigger to capture
+   paired eye images and log weapon/controller poses.
+
+4. OPEN — stereo HUD registration.
+   Build 0.124 moves the lower-right action menu left/up and enlarges its text;
+   it moves the full top-left weapon-status panel right/down, including its
+   background. The prior 0.122 change moved subtitles 10% down from their
+   0.121 position. Build 0.121 puts titles/subtitles on the per-eye HUD plane
+   and projects the weapon marker from a shared muzzle-ray point per eye pair.
+   Build 0.124 reached RUNNING in Monado and captured both eyes in the main
+   menu, but this did not exercise a mission HUD. Subtitles, aim markers,
+   waypoints, action-menu placement, and weapon-status visibility still need
+   mission and headset review with a valid weapon and active action.
+
+5. OPEN — rendering edges and visibility.
+   The right-edge strip appears solved in the latest Steam Frame report. Pairs
+   7, 8, and 12 show a ground-textured band across the lower ~16–20% of
+   both eye captures, at the same height through different camera angles. It
+   persisted after the 0.121 horizon-skirt extent change. Full 3036x3036 eye
+   viewports and nonzero terrain batches make an empty swapchain edge or absent
+   terrain batch unlikely. Build 0.122 draws the translucent horizon backdrop
+   before terrain. Build 0.123 also sizes it from independent left/right eye
+   tangents and the combined downward pitch/FOV of the lowest corner ray. A new
+   capture must confirm whether this removes the band. Capture logs now include
+   the horizon extents. Clouds and other geometry can still pop during head
+   movement. The 0.105 build expands the CPU culling envelope farther below the
+   player and 1.5 m behind the camera. Build 0.114 clears the full eye target
+   before each stereo pass. Build 0.118 fixes a confirmed CPU clipper mismatch
+   for asymmetric right and bottom FOVs.
+
+6. OPEN — movement vignette fade validation.
+   Build 0.114 measures camera motion for the vignette during scripted camera
+   sequences and suppresses player-motion vignette there. Build 0.124 uses the
+   same eased attack/hold/release envelope for normal movement and cutscenes,
+   with a lower activation threshold and sensitivity at slower movement. The
+   Monado 0.124 capture stayed in the main menu, so it did not exercise
+   movement or fade behavior. Verify small-strength fades in a mission and on
+   headset; prior normal-movement vignette visibility was confirmed usable on
+   Quest. Controller visibility is covered by issue 2.
+
+7. OPEN — platform and runtime coverage.
+   OFP-VR 0.104 reached the running OpenXR state and captured both 896×1007
+   eyes under the local Monado QWERTY runtime at about 56–59 FPS. The 0.105
+   build also reached RUNNING, captured both eyes, and held 57–60 FPS for
+   about 45 seconds. A static 0.104 pair showed no obvious right/bottom
+   framebuffer strip. Monado
+   rejected the suggested controller profiles, so controller input was not
+   validated. Physical headset/runtime behavior still needs checks. A Quest 3
+   Virtual Desktop session reached VR and showed usable controller tracking,
+   but its runtime did not provide controller render models; 0.107 adds a
+   procedural 3D fallback that still needs Quest validation. Linux
+   Xlib/GLX and Wayland paths have not been built on this host; macOS currently
+   has a flat-mode fallback and no OpenXR VR path. The 0.105 Windows build was
+   compiled and deployed; its new culling, vignette, controller-ray, and
+   head-based aiming changes still need headset validation. The 0.106 Windows
+   build also restored the CWR-CE version compatibility path. The 0.108 build
+   with Quest Touch fallback models and a 6.5 m new-config HUD default is
+   deployed but still needs a Quest headset check. 0.109–0.112 add bundled
+   controller models, input mappings, height calibration, and aim diagnostics.
+   Build 0.124 has not yet been headset-tested.
+
+8. OPEN — verify CfgPatches requiredVersion and Nogova availability.
+   Addon and mission requiredVersion checks now receive a numeric-leading
+   CWR-CE 3.05 string again, while the main-menu label uses a separate combined
+   CWR-CE/OFP-VR display string. `Remastered/AddOns/Noe.pbo` is present; confirm
+   the game now loads it and shows Nogova.

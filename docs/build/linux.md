@@ -6,7 +6,7 @@ include the OFP-VR fork.
 
 The inherited OpenXR OpenGL binding currently uses Win32 APIs directly, so
 this Linux build path is not yet validated and may fail while compiling the
-VR backend. See [`OFP-VR-ISSUES.txt`](../../OFP-VR-ISSUES.txt).
+VR backend. See [`KNOWN-ISSUES.txt`](../../KNOWN-ISSUES.txt).
 
 ## Building manually
 

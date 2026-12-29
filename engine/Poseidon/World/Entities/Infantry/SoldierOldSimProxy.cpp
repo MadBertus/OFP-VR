@@ -32,6 +32,40 @@ namespace Poseidon
 using namespace Foundation;
 using Foundation::EnumName;
 
+namespace
+{
+// Rotate a weapon's existing proxy basis until the actual muzzle axis points
+// along the requested direction. Weapon muzzle axes are not guaranteed to be
+// the proxy's +Z axis, so setting Matrix4::Direction directly can leave the
+// visible barrel yawed away from the head-based sight line.
+void AlignWeaponMuzzle(Matrix4& weaponTransform, Vector3Val muzzleDirection, Vector3Val targetDirection,
+                       Vector3Val targetUp)
+{
+    Vector3 currentDirection = weaponTransform.Rotate(muzzleDirection).Normalized();
+    Vector3 currentUp = weaponTransform.DirectionUp();
+    currentUp -= currentDirection * (currentUp * currentDirection);
+    if (currentUp.SquareSize() < 0.000001f)
+    {
+        currentUp = VUp - currentDirection * (VUp * currentDirection);
+    }
+    currentUp.Normalize();
+
+    Vector3 wantedDirection = targetDirection.Normalized();
+    Vector3 wantedUp = targetUp - wantedDirection * (targetUp * wantedDirection);
+    if (wantedUp.SquareSize() < 0.000001f)
+    {
+        wantedUp = currentUp - wantedDirection * (currentUp * wantedDirection);
+    }
+    wantedUp.Normalize();
+
+    Matrix3 currentFrame(MDirection, currentDirection, currentUp);
+    Matrix3 wantedFrame(MDirection, wantedDirection, wantedUp);
+    Matrix3 correction = wantedFrame * currentFrame.InverseRotation();
+    weaponTransform.SetDirectionAndUp(correction * weaponTransform.Direction(),
+                                      correction * weaponTransform.DirectionUp());
+}
+} // namespace
+
 bool Man::CastProxyShadow(int level, int index) const
 {
     return true;
@@ -187,9 +221,16 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
         }
         if (matIndex == aimingMatrixIndex)
         {
-            animTransform.SetDirectionAndUp(
-                DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized(),
-                DirectionWorldToModel(GScene->GetCamera()->DirectionUp()).Normalized());
+            if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+            {
+                const MuzzleType* muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
+                if (muzzle)
+                {
+                    AlignWeaponMuzzle(animTransform, muzzle->_muzzleDir,
+                                      DirectionWorldToModel(GScene->GetCamera()->Direction()),
+                                      DirectionWorldToModel(GScene->GetCamera()->DirectionUp()));
+                }
+            }
         }
     }
 
@@ -381,9 +422,16 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             }
             if (matIndex == aimingMatrixIndex)
             {
-                animTransform.SetDirectionAndUp(
-                    DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized(),
-                    DirectionWorldToModel(GScene->GetCamera()->DirectionUp()).Normalized());
+                if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+                {
+                    const MuzzleType* muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
+                    if (muzzle)
+                    {
+                        AlignWeaponMuzzle(animTransform, muzzle->_muzzleDir,
+                                          DirectionWorldToModel(GScene->GetCamera()->Direction()),
+                                          DirectionWorldToModel(GScene->GetCamera()->DirectionUp()));
+                    }
+                }
             }
         }
 
@@ -1054,7 +1102,9 @@ Vector3 Man::GetPilotPosition(CameraType camType) const
 void Man::Animate(int level)
 {
     const auto& xr = InputSubsystem::Instance().GetXRInputSource();
-    const bool vrPlayerCamera = xr.active && GWorld && GWorld->CameraOn() == this;
+    const bool vrPlayerCamera = xr.active && !_isDead && GWorld && GWorld->CameraOn() == this &&
+                                !GWorld->GetCameraScript() && !GWorld->GetCutEffect() &&
+                                !GWorld->GetCameraEffect();
     const bool trackedRightHandAvailable =
         vrPlayerCamera && (GWorld->GetCameraType() == CamInternal || GWorld->GetCameraType() == CamGunner) &&
         xr.hands[1].active && xr.hands[1].gripPoseValid;
@@ -1407,11 +1457,17 @@ void Man::Animate(int level)
                             }
                             if (weaponMatrixIndex >= 0 && weaponMatrixIndex < matrix.Size())
                             {
-                                const Vector3 headDirection =
-                                    DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized();
-                                const Vector3 headUp =
-                                    DirectionWorldToModel(GScene->GetCamera()->DirectionUp()).Normalized();
-                                matrix[weaponMatrixIndex].SetDirectionAndUp(headDirection, headUp);
+                                if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+                                {
+                                    const MuzzleType* muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
+                                    if (muzzle)
+                                    {
+                                        AlignWeaponMuzzle(
+                                            matrix[weaponMatrixIndex], muzzle->_muzzleDir,
+                                            DirectionWorldToModel(GScene->GetCamera()->Direction()),
+                                            DirectionWorldToModel(GScene->GetCamera()->DirectionUp()));
+                                    }
+                                }
                             }
                         }
                     }

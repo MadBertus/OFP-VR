@@ -26,6 +26,7 @@ class Camera: public FrameBase
 	Coord _cNear,_cFar,_cLeft,_cTop; // left/up perspective tangents
 	Coord _cRight,_cBottom; // right/down tangents (equal to left/top for centered views)
 	bool _useFullViewport = false;
+	bool _expandXRCullFrustum = false;
 	Coord _invCTop,_invCLeft;
 
 	Coord _cAddNear,_cAddFar; // additional clipping planes
@@ -62,8 +63,9 @@ class Camera: public FrameBase
 	);
 	// Off-center perspective used by stereo eye views. Inputs are positive
 	// tangent extents for left/right/up/down, in the engine's +Z-forward basis.
+	// expandXRCullFrustum widens CPU visibility only; the projection remains exact.
 	void SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
-	                             bool fullViewport = true);
+	                             bool fullViewport = true, bool expandXRCullFrustum = false);
 	// Perspective from a view FOV with the engine's aspect applied —
 	// the one place aspect enters the camera (left = fov * leftFOV,
 	// top = fov * topFOV from the engine's AspectSettings).

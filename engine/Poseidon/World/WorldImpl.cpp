@@ -89,7 +89,6 @@ bool DoEditorChildControllerUiAction(ControlsContainer* display, Poseidon::Contr
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
 
 void MemoryCleanUp();
-extern bool showCinemaBorder;
 extern SoundPars EnvSoundPars[];
 extern SoundPars EnvSoundParsNight[];
 extern char LoadFile[];
@@ -2203,17 +2202,8 @@ CameraEffect::~CameraEffect() = default;
 
 void CameraEffect::Draw() const
 {
-    if (showCinemaBorder)
-    {
-        GEngine->SetXRHeadLockedOverlay(true);
-        Object cinema(GScene->Preloaded(CinemaBorder), -1);
-        cinema.Draw2D(0);
-        // The CinemaBorder model is 4:3-designed; on wider viewports
-        // its bars don't reach the screen edges.  See Object::
-        // DrawWidescreenPillarbox for the why.
-        Object::DrawWidescreenPillarbox();
-        GEngine->SetXRHeadLockedOverlay(false);
-    }
+    // Keep camera-effect timing for mission scripts, but suppress the legacy
+    // cinema matte in both flat and VR rendering.
 }
 
 void World::StartIntro()

@@ -356,6 +356,22 @@ static bool QueryXRButtonPressed(const XRInputSource& xrInput, int code)
     return xrInput.hands[hand].pressed[button];
 }
 
+static bool XRMapRightClickDown(const XRInputSource& xrInput, InputContext context)
+{
+    if (!xrInput.active || (context != InputContext::Map && context != InputContext::Editor))
+        return false;
+    const XRHandInput& rightHand = xrInput.hands[static_cast<size_t>(XRHand::Right)];
+    return rightHand.active && rightHand.buttons[static_cast<size_t>(XRButton::ThumbstickClick)];
+}
+
+static bool XRMapRightClickPressed(const XRInputSource& xrInput, InputContext context)
+{
+    if (!xrInput.active || (context != InputContext::Map && context != InputContext::Editor))
+        return false;
+    const XRHandInput& rightHand = xrInput.hands[static_cast<size_t>(XRHand::Right)];
+    return rightHand.active && rightHand.pressed[static_cast<size_t>(XRButton::ThumbstickClick)];
+}
+
 static float QueryXRAxis(const XRInputSource& xrInput, int code)
 {
     const int hand = XRHandFromCode(code);
@@ -671,6 +687,16 @@ void InputSubsystem::LoadDefaultProfiles()
 
 void InputSubsystem::SetContext(InputContext ctx)
 {
+    if (context_ != ctx)
+    {
+        // Axis-threshold events are single-consumer input edges. Drop any edge
+        // left by the old screen so it cannot become a press in the new one.
+        for (auto& handAxes : xrAxisBigActive_)
+        {
+            for (bool& active : handAxes)
+                active = false;
+        }
+    }
     context_ = ctx;
     if (context_ != InputContext::Infantry)
         xrActionMenuActive_ = false;
@@ -809,15 +835,9 @@ bool InputSubsystem::IsMouseRightDown() const
     if (GInput.mouse.right)
         return true;
 
-    // Let the right stick click act as a held right mouse button while the
-    // map or mission editor is active. The XR cursor already supplies the
-    // pointer position and movement; this exposes the press state to the
-    // existing drag/pan handlers without affecting gameplay bindings.
-    if (!xrInput_.active || (context_ != InputContext::Map && context_ != InputContext::Editor))
-        return false;
-
-    const XRHandInput& rightHand = xrInput_.hands[static_cast<size_t>(XRHand::Right)];
-    return rightHand.active && rightHand.buttons[static_cast<size_t>(XRButton::ThumbstickClick)];
+    // Let right-stick click act as a held RMB in map/editor contexts. The
+    // existing map handlers then capture the pointer and pan while held.
+    return XRMapRightClickDown(xrInput_, context_);
 }
 bool InputSubsystem::IsMouseMiddleDown() const
 {
@@ -899,6 +919,14 @@ bool InputSubsystem::IsBindingActive(UserAction action, InputCode code, bool che
 
 void InputSubsystem::SetXRInputSource(XRInputSource state)
 {
+    // Axis threshold events are input edges, not held state. Publish a fresh
+    // set each frame so an unconsumed event cannot leak into a later screen.
+    for (auto& handAxes : xrAxisBigActive_)
+    {
+        for (bool& active : handAxes)
+            active = false;
+    }
+
     // The right stick press is reserved for smooth or discrete VR stance
     // control while the local infantry context is active. Emit one discrete
     // step when the vertical axis crosses its activation threshold, and
@@ -930,25 +958,32 @@ void InputSubsystem::SetXRInputSource(XRInputSource state)
 
     for (size_t hand = 0; hand < state.hands.size(); ++hand)
     {
+        const bool handTracked = state.active && state.hands[hand].active;
         for (size_t button = 0; button < state.hands[hand].buttons.size(); ++button)
         {
-            state.hands[hand].pressed[button] = state.active && state.hands[hand].active &&
-                                               state.hands[hand].buttons[button] &&
-                                               !(xrInput_.active && xrInput_.hands[hand].active &&
-                                                 xrInput_.hands[hand].buttons[button]);
+            state.hands[hand].pressed[button] =
+                handTracked && state.hands[hand].buttons[button] &&
+                !(xrInput_.active && xrInput_.hands[hand].active && xrInput_.hands[hand].buttons[button]);
         }
         for (size_t axis = 0; axis < state.hands[hand].axes.size(); ++axis)
         {
-            const float previous = xrInput_.active && xrInput_.hands[hand].active
-                                       ? xrInput_.hands[hand].axes[axis]
-                                       : 0.0f;
-            const float current = state.active && state.hands[hand].active ? state.hands[hand].axes[axis] : 0.0f;
+            if (!handTracked)
+                continue;
+            const float previous =
+                xrInput_.active && xrInput_.hands[hand].active ? xrInput_.hands[hand].axes[axis] : 0.0f;
+            const float current = state.hands[hand].axes[axis];
             if (std::fabs(current) > 0.8f && std::fabs(previous) <= 0.8f)
                 xrAxisBigActive_[hand][axis] = true;
-            xrAxisBigLast_[hand][axis] = current;
         }
     }
     xrInput_ = std::move(state);
+}
+
+void InputSubsystem::SetXRUiPointer(float x, float y, const std::array<float, 3>& rayEnd)
+{
+    xrInput_.uiPointerX = x;
+    xrInput_.uiPointerY = y;
+    xrInput_.uiAimRayEnd = rayEnd;
 }
 
 int InputSubsystem::ConsumeXRStanceStep()
@@ -1141,7 +1176,7 @@ bool InputSubsystem::GetMouseR(bool checkFocus)
 {
     if (checkFocus && GInput.gameFocusLost > 0)
         return false;
-    return GInput.mouse.right;
+    return GInput.mouse.right || XRMapRightClickDown(xrInput_, context_);
 }
 bool InputSubsystem::GetMouseLToDo(bool reset, bool checkFocus)
 {
@@ -1156,9 +1191,15 @@ bool InputSubsystem::GetMouseRToDo(bool reset, bool checkFocus)
 {
     if (checkFocus && GInput.gameFocusLost > 0)
         return false;
-    bool ret = GInput.mouse.rightToDo;
+    const bool xrPressed = XRMapRightClickPressed(xrInput_, context_);
+    const bool ret = GInput.mouse.rightToDo || xrPressed;
     if (reset)
+    {
         GInput.mouse.rightToDo = false;
+        if (xrPressed)
+            xrInput_.hands[static_cast<size_t>(XRHand::Right)].pressed[
+                static_cast<size_t>(XRButton::ThumbstickClick)] = false;
+    }
     return ret;
 }
 
@@ -1168,7 +1209,7 @@ bool InputSubsystem::IsMouseLeftPressed() const
 }
 bool InputSubsystem::IsMouseRightPressed() const
 {
-    return GInput.mouse.rightToDo;
+    return GInput.mouse.rightToDo || XRMapRightClickPressed(xrInput_, context_);
 }
 
 float InputSubsystem::ConsumeCursorDeltaX()

@@ -438,6 +438,8 @@ std::string FormatBinding(int code, int modifier)
                 case static_cast<int>(XRButton::Primary): button = "Primary"; break;
                 case static_cast<int>(XRButton::Secondary): button = "Secondary"; break;
                 case static_cast<int>(XRButton::ThumbstickClick): button = "Stick Click"; break;
+                case static_cast<int>(XRButton::GripClick): button = "Grip Click"; break;
+                case static_cast<int>(XRButton::DpadRight): button = "D-pad Right"; break;
                 default: break;
             }
             return std::string("XR ") + side + " " + button;

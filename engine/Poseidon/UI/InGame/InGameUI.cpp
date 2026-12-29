@@ -289,11 +289,6 @@ void InGameUI::ProcessActions(AIUnit* unit)
     {
         InputSubsystem::Instance().SetXRActionMenuActive(false);
         _actions.Clear();
-        if (Man* grabbed = dyn_cast<Man, Person>(_xrGrabbedPerson.GetLink()))
-            grabbed->ClearVRGrabTarget();
-        _xrGrabbedPerson = nullptr;
-        _xrGrabIsDeadBody = false;
-        _xrClimbLatched = false;
         _xrLeftClimbLatched = false;
         return;
     }
@@ -309,320 +304,12 @@ void InGameUI::ProcessActions(AIUnit* unit)
     const XRHandInput& rightHand = xrInput.hands[static_cast<int>(XRHand::Right)];
     const XRHandInput& leftHand = xrInput.hands[static_cast<int>(XRHand::Left)];
     input.SetXRActionMenuActive(visible && xrInput.active);
-    const bool rightHandTracked = xrInput.active && rightHand.active && rightHand.gripPoseValid;
     const bool leftHandTracked = xrInput.active && leftHand.active && leftHand.gripPoseValid;
-    const bool rightGripHeld = rightHandTracked &&
-                               rightHand.axes[static_cast<size_t>(XRAxis::Squeeze)] > 0.8f;
-    const bool leftGripHeld = leftHandTracked && leftHand.axes[static_cast<size_t>(XRAxis::Squeeze)] > 0.8f;
+    const bool leftGripHeld = leftHandTracked &&
+                              leftHand.axes[static_cast<size_t>(XRAxis::Squeeze)] > 0.8f;
     const Camera* xrCamera = GScene ? GScene->GetCamera() : nullptr;
-    const Vector3 rightHandModel(rightHand.gripPosition[0], rightHand.gripPosition[1],
-                                 rightHand.gripPosition[2]);
-    const Vector3 rightHandWorld = xrCamera ? xrCamera->PositionModelToWorld(rightHandModel) : VZero;
     const Vector3 leftHandModel(leftHand.gripPosition[0], leftHand.gripPosition[1], leftHand.gripPosition[2]);
     const Vector3 leftHandWorld = xrCamera ? xrCamera->PositionModelToWorld(leftHandModel) : VZero;
-
-    auto findXRHuman = [&](float reach) -> Man* {
-        if (!rightHandTracked || !xrCamera || !VisibleList())
-            return nullptr;
-        Man* best = nullptr;
-        float bestDistance2 = reach * reach;
-        const TargetList& visibleList = *VisibleList();
-        for (int i = 0; i < visibleList.Size(); ++i)
-        {
-            Object* object = visibleList[i] ? visibleList[i]->idExact : nullptr;
-            Man* human = object ? dyn_cast<Man, Object>(object) : nullptr;
-            if (!human || human == unit->GetPerson() || !human->IsLocal() ||
-                !HandTouchesObject(human, rightHandWorld, reach))
-                continue;
-            const float distance2 = human->Position().Distance2(rightHandWorld);
-            if (distance2 <= bestDistance2)
-            {
-                best = human;
-                bestDistance2 = distance2;
-            }
-        }
-        return best;
-    };
-
-    auto clearXRGrab = [&]() {
-        if (Man* grabbed = dyn_cast<Man, Person>(_xrGrabbedPerson.GetLink()))
-            grabbed->ClearVRGrabTarget();
-        _xrGrabbedPerson = nullptr;
-        _xrGrabIsDeadBody = false;
-    };
-
-    auto findXRAction = [&](float reach, bool& geometryContact) {
-        const float reach2 = reach * reach;
-        int bestAction = -1;
-        float bestDistance2 = FLT_MAX;
-        float bestPriority = -FLT_MAX;
-        for (int i = 0; i < _actions.Size(); ++i)
-        {
-            const UIAction& action = _actions[i];
-            if (action.type == ATDropWeapon)
-                continue; // weapon drop is reserved for the second squeeze
-            EntityAI* target = action.target.GetLink();
-            if (!target)
-                continue;
-
-            Vector3 interactionPoint = target->Position();
-            float interactionRadius = std::max(0.0f, target->CollisionSize());
-            auto* transport = dyn_cast<Transport, EntityAI>(target);
-            const bool getOutAction = action.type == ATGetOut;
-            const bool roleAction = action.type == ATGetInDriver || action.type == ATGetInCommander ||
-                                    action.type == ATGetInGunner || action.type == ATGetInCargo || getOutAction;
-            if (transport && roleAction)
-            {
-                interactionPoint = getOutAction
-                                       ? rightHandWorld
-                                       : transport->GetGetInActionPoint(action.type, unit->GetPerson(), rightHandWorld);
-                interactionRadius = 0.0f;
-            }
-            else
-            {
-                if (!HandTouchesObject(target, rightHandWorld, reach))
-                    continue;
-                if (reach <= 0.3001f)
-                    geometryContact = true;
-            }
-
-            const float centerDistance = std::sqrt(interactionPoint.Distance2(rightHandWorld));
-            const float surfaceDistance = interactionRadius == 0.0f
-                                              ? centerDistance
-                                              : std::max(0.0f, centerDistance - interactionRadius);
-            const float distance2 = surfaceDistance * surfaceDistance;
-            if (distance2 > reach2)
-                continue;
-            if (distance2 < bestDistance2 ||
-                (distance2 == bestDistance2 && action.priority > bestPriority))
-            {
-                bestAction = i;
-                bestDistance2 = distance2;
-                bestPriority = action.priority;
-            }
-        }
-        if (bestAction < 0 && reach <= 0.3001f && !geometryContact)
-        {
-            geometryContact = HandTouchesVisibleGeometry(*VisibleList(), rightHandWorld, reach,
-                                                          unit->GetPerson(), unit->GetVehicle());
-        }
-        return bestAction;
-    };
-
-    // Right grip selects nearby contextual actions from the tracked hand.
-    // Vehicle roles use the model's actual GetIn points; other actions use the
-    // target's collision bounds. If the hand touched nothing, widen the next
-    // search for two seconds to help with reach and coarse tracking.
-    const bool xrGripPressed = input.ConsumeXRAxisBigActive(static_cast<int>(XRHand::Right),
-                                                            static_cast<int>(XRAxis::Squeeze));
-    const float xrGripDoubleTapWindow = 0.60f;
-    if (_xrGripTapPending && Glob.time - _lastXRGripPressTime > xrGripDoubleTapWindow)
-        _xrGripTapPending = false;
-    if (xrGripPressed && !GetNetworkManager().IsControlsPaused())
-    {
-        const bool doubleTap = _xrGripTapPending && Glob.time - _lastXRGripPressTime <= xrGripDoubleTapWindow;
-        bool actionPerformed = false;
-
-        // A second squeeze is an explicit drop request and does not require
-        // pointing back at the weapon or player body.
-        if (doubleTap)
-        {
-            for (int i = 0; i < _actions.Size(); ++i)
-            {
-                if (_actions[i].type != ATDropWeapon)
-                    continue;
-                _actions[i].Process(unit);
-                _actions.Hide();
-                actionPerformed = true;
-                break;
-            }
-        }
-
-        bool geometryContact = false;
-        if (!actionPerformed && !doubleTap && rightHandTracked && xrCamera)
-        {
-            const bool extended = Glob.time <= _xrGripExtendedSearchUntil;
-            int bestAction = findXRAction(extended ? 1.0f : 0.3f, geometryContact);
-            if (bestAction < 0 && !extended && !geometryContact)
-            {
-                _xrGripExtendedSearchUntil = Glob.time + 2.0f;
-                _xrGripSearchPending = true;
-                // Retry the same grip press with the wider fallback radius.
-                bool fallbackGeometryContact = false;
-                bestAction = findXRAction(1.0f, fallbackGeometryContact);
-            }
-
-            if (bestAction >= 0)
-            {
-                const bool tookWeapon = _actions[bestAction].type == ATTakeWeapon;
-                _actions[bestAction].Process(unit);
-                _actions.Hide();
-                actionPerformed = true;
-                _xrGripSearchPending = false;
-                _xrGripExtendedSearchUntil = Foundation::Time(0);
-                _xrGripTapPending = tookWeapon;
-            }
-            else if (!doubleTap)
-            {
-                // Existing gun/vehicle actions win. Only then try a local human body.
-                const float humanReach = Glob.time <= _xrGripExtendedSearchUntil ? 1.0f : 0.3f;
-                if (Man* human = findXRHuman(humanReach))
-                {
-                    _xrGrabbedPerson = human;
-                    _xrGrabLocalPoint = human->PositionWorldToModel(rightHandWorld);
-                    _xrGrabIsDeadBody = human->IsDammageDestroyed();
-                    _xrClimbLatched = false;
-                    _xrGripSearchPending = false;
-                    _xrGripExtendedSearchUntil = Foundation::Time(0);
-                    human->SetVRGrabTarget(true, rightHandWorld, _xrGrabLocalPoint);
-                    actionPerformed = true;
-                }
-                else if (geometryContact && !_xrLeftClimbLatched && unit->IsPlayer() && GWorld &&
-                         GWorld->CameraOn() == unit->GetPerson())
-                {
-                    _xrClimbLatched = true;
-                    _xrClimbLastHandModel = rightHandModel;
-                    _xrClimbLastUpdate = Glob.time;
-                }
-            }
-        }
-
-        const bool hasTrackedHand = input.GetXRInputSource().active &&
-                                    input.GetXRInputSource().hands[static_cast<int>(XRHand::Right)].gripPoseValid;
-        if (!actionPerformed && hasTrackedHand && !geometryContact && !_xrGripSearchPending)
-        {
-            _xrGripTapPending = false;
-            // If there was no geometry contact and no available action, allow
-            // the next press within two seconds a 1m search radius.
-            _xrGripExtendedSearchUntil = Glob.time + 2.0f;
-            _xrGripSearchPending = true;
-        }
-        _lastXRGripPressTime = Glob.time;
-    }
-
-    // Keep a local-only body latch attached to the contacted hand point. Contact
-    // loss or grip release clears both root restraint and the live arm target.
-    if (_xrGrabbedPerson)
-    {
-        Man* grabbed = dyn_cast<Man, Person>(_xrGrabbedPerson.GetLink());
-        if (!grabbed || !grabbed->IsLocal() || !rightGripHeld || !rightHandTracked || !xrCamera ||
-            !HandTouchesObject(grabbed, rightHandWorld, 0.3f))
-        {
-            clearXRGrab();
-        }
-        else
-        {
-            grabbed->SetVRGrabTarget(true, rightHandWorld, _xrGrabLocalPoint);
-            if (grabbed->IsDammageDestroyed())
-                _xrGrabIsDeadBody = true;
-        }
-    }
-
-    // Keep retrying a missed squeeze while the hand remains held, but process
-    // at most one action for that press and expire the fallback after two sec.
-    if (!rightGripHeld || Glob.time > _xrGripExtendedSearchUntil)
-    {
-        _xrGripSearchPending = false;
-        if (!rightGripHeld)
-            _xrGripExtendedSearchUntil = Foundation::Time(0);
-    }
-    else if (!xrGripPressed && _xrGripSearchPending && rightHandTracked && xrCamera)
-    {
-        bool unusedGeometryContact = false;
-        const int bestAction = findXRAction(1.0f, unusedGeometryContact);
-        if (bestAction >= 0)
-        {
-            const bool tookWeapon = _actions[bestAction].type == ATTakeWeapon;
-            _actions[bestAction].Process(unit);
-            _actions.Hide();
-            _xrGripSearchPending = false;
-            _xrGripExtendedSearchUntil = Foundation::Time(0);
-            _xrGripTapPending = tookWeapon;
-            _lastXRGripPressTime = Glob.time;
-        }
-        else if (Man* human = findXRHuman(1.0f))
-        {
-            _xrGrabbedPerson = human;
-            _xrGrabLocalPoint = human->PositionWorldToModel(rightHandWorld);
-            _xrGrabIsDeadBody = human->IsDammageDestroyed();
-            _xrClimbLatched = false;
-            _xrGripSearchPending = false;
-            _xrGripExtendedSearchUntil = Foundation::Time(0);
-            _xrGripTapPending = false;
-            human->SetVRGrabTarget(true, rightHandWorld, _xrGrabLocalPoint);
-            _lastXRGripPressTime = Glob.time;
-        }
-    }
-
-    // While the right grip is held against world geometry, move the player
-    // opposite the tracked hand displacement using the network-aware physics
-    // impulse path. Releasing with forward movement gives a bounded mantle
-    // impulse instead of teleporting the character.
-    if (_xrClimbLatched)
-    {
-        const XRInputSource& xr = xrInput;
-        Person* person = unit->GetPerson();
-        const bool localPlayer = unit->IsPlayer() && GWorld && GWorld->CameraOn() == person;
-        const bool handTracked = rightHandTracked;
-        const bool gripHeld = handTracked && rightHand.axes[static_cast<size_t>(XRAxis::Squeeze)] > 0.8f;
-        const Vector3 handModel = rightHandModel;
-        const Vector3 handWorld = rightHandWorld;
-        const bool geometryContact = xrCamera && HandTouchesVisibleGeometry(
-                                                    *VisibleList(), handWorld, 0.3f, person, unit->GetVehicle());
-        if (!localPlayer || !xrCamera || !handTracked || !geometryContact)
-        {
-            _xrClimbLatched = false;
-        }
-        else if (!gripHeld)
-        {
-            if (input.GetAction(UAMoveForward) > 0.5f)
-            {
-                Vector3 forward = xrCamera->Direction();
-                forward[1] = 0.0f;
-                if (forward.SquareSize() > 0.001f)
-                {
-                    forward.Normalize();
-                    const Vector3 targetSpeed = forward * 0.55f + Vector3(0.0f, 4.43f, 0.0f);
-                    const float rigid = 0.9f;
-                    Vector3 velocityChange = targetSpeed - person->Speed();
-                    const float maxVelocityChange = 5.0f;
-                    const float velocityChange2 = velocityChange.SquareSize();
-                    if (velocityChange2 > maxVelocityChange * maxVelocityChange)
-                        velocityChange *= maxVelocityChange / std::sqrt(velocityChange2);
-                    const Vector3 impulse = velocityChange * (person->GetMass() / rigid);
-                    person->AddImpulseNetAware(impulse, VZero);
-                }
-            }
-            _xrClimbLatched = false;
-        }
-        else
-        {
-            const float deltaTime = Glob.time - _xrClimbLastUpdate;
-            Vector3 handDeltaModel = handModel - _xrClimbLastHandModel;
-            if (deltaTime > 0.001f)
-            {
-                const float maxHandSpeed = 3.0f;
-                const float maxDelta = maxHandSpeed * deltaTime;
-                const float delta2 = handDeltaModel.SquareSize();
-                if (delta2 > maxDelta * maxDelta)
-                    handDeltaModel *= maxDelta / std::sqrt(delta2);
-                if (handDeltaModel.SquareSize() > 0.000001f)
-                {
-                    Vector3 pullWorld = xrCamera->DirectionModelToWorld(handDeltaModel);
-                    const float rigid = 0.9f;
-                    const Vector3 impulse = pullWorld * (-person->GetMass() / (deltaTime * rigid));
-                    person->AddImpulseNetAware(impulse, VZero);
-                }
-                _xrClimbLastHandModel = Vector3(rightHand.gripPosition[0], rightHand.gripPosition[1],
-                                                rightHand.gripPosition[2]);
-                _xrClimbLastUpdate = Glob.time;
-            }
-        }
-    }
-
-    // The left grip is also a geometry-only climbing hand. It shares the same
-    // contact and pull behavior as the right hand, while leaving right-hand
-    // contextual actions, weapon pickup, and body grabs independent.
     const bool leftGripPressed = xrInput.active && leftHand.active &&
                                  input.ConsumeXRAxisBigActive(static_cast<int>(XRHand::Left),
                                                               static_cast<int>(XRAxis::Squeeze));
@@ -630,7 +317,7 @@ void InGameUI::ProcessActions(AIUnit* unit)
     const bool leftGeometryContact = xrCamera && leftHandTracked &&
                                      HandTouchesVisibleGeometry(*VisibleList(), leftHandWorld, 0.3f,
                                                                 localPlayer, unit->GetVehicle());
-    if (leftGripPressed && !_xrClimbLatched && !GetNetworkManager().IsControlsPaused() && unit->IsPlayer() &&
+    if (leftGripPressed && !GetNetworkManager().IsControlsPaused() && unit->IsPlayer() &&
         GWorld && GWorld->CameraOn() == localPlayer && leftGeometryContact)
     {
         _xrLeftClimbLatched = true;
@@ -647,7 +334,7 @@ void InGameUI::ProcessActions(AIUnit* unit)
         }
         else if (!leftGripHeld)
         {
-            if (!_xrClimbLatched && input.GetAction(UAMoveForward) > 0.5f)
+            if (input.GetAction(UAMoveForward) > 0.5f)
             {
                 Vector3 forward = xrCamera->Direction();
                 forward[1] = 0.0f;
@@ -868,6 +555,47 @@ void DisplayUnitInfo::Reload(const ParamEntry& clsEntry)
     Init();
     InitControls();
     Load(clsEntry);
+    _statusBaseValid = background != nullptr || weapon != nullptr || ammo != nullptr;
+    if (background)
+    {
+        _backgroundBaseX = background->X();
+        _backgroundBaseY = background->Y();
+        _backgroundBaseW = background->W();
+        _backgroundBaseH = background->H();
+    }
+    if (weapon)
+    {
+        _weaponBaseX = weapon->X();
+        _weaponBaseY = weapon->Y();
+    }
+    if (ammo)
+    {
+        _ammoBaseX = ammo->X();
+        _ammoBaseY = ammo->Y();
+    }
+}
+
+void DisplayUnitInfo::PositionWeaponStatusForVR(bool stereo)
+{
+    if (!_statusBaseValid)
+    {
+        return;
+    }
+
+    // Soldier weapon status is authored in the top-left corner; the action
+    // menu is bottom-right. Move the whole panel right and down toward center
+    // in stereo, and rebuild from the resource anchors every frame.
+    const auto moveTowardCenter = [stereo](float x)
+    {
+        return stereo ? 0.5f + (x - 0.5f) * 0.4f : x;
+    };
+    if (background)
+        background->SetPos(moveTowardCenter(_backgroundBaseX), moveTowardCenter(_backgroundBaseY),
+                           _backgroundBaseW, _backgroundBaseH);
+    if (weapon)
+        weapon->SetPos(moveTowardCenter(_weaponBaseX), moveTowardCenter(_weaponBaseY), weapon->W(), weapon->H());
+    if (ammo)
+        ammo->SetPos(moveTowardCenter(_ammoBaseX), moveTowardCenter(_ammoBaseY), ammo->W(), ammo->H());
 }
 
 Control* DisplayUnitInfo::OnCreateCtrl(int type, int idc, const ParamEntry& cls)

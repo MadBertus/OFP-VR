@@ -1,5 +1,6 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Foundation/Platform/InitBridge.hpp> // For function declarations
+#include <Poseidon/Asset/Addon/VR/VRSettingsResource.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/ModSystem.hpp>
 #include <Poseidon/Core/Global.hpp> // For Glob

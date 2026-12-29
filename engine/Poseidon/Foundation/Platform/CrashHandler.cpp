@@ -96,7 +96,9 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* ep)
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     void* addr = ep->ExceptionRecord->ExceptionAddress;
     fprintf(stderr, "\n=== UNHANDLED EXCEPTION 0x%08lX at %p ===\n", code, addr);
+    fprintf(stderr, "fork-version OFP-VR %s\n", OFP_VR_VERSION_TEXT);
     LOG_ERROR(Core, "UNHANDLED EXCEPTION 0x{:08X} at {}", (unsigned)code, addr);
+    LOG_ERROR(Core, "fork-version OFP-VR {}", OFP_VR_VERSION_TEXT);
 
     SymInitialize(proc, nullptr, TRUE);
     CONTEXT walkContext = *ep->ContextRecord;
@@ -286,7 +288,7 @@ void handler(int sig, siginfo_t* info, void* /*ucontext*/)
     emitHex(fd, STDERR_FILENO, info ? (unsigned long)info->si_addr : 0);
     emit(fd, STDERR_FILENO, " (pid ");
     emitInt(fd, STDERR_FILENO, (long)getpid());
-    emit(fd, STDERR_FILENO, ") ===\nversion " APP_VERSION_TEXT "\ncommit ");
+    emit(fd, STDERR_FILENO, ") ===\nversion " APP_VERSION_TEXT "\nfork-version OFP-VR " OFP_VR_VERSION_TEXT "\ncommit ");
     emit(fd, STDERR_FILENO, Poseidon::BuildInfo::GitSha);
     emit(fd, STDERR_FILENO, "\nbuild-id ");
     emit(fd, STDERR_FILENO, g_buildId[0] ? g_buildId : "unknown");

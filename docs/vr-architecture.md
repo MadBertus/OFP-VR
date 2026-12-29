@@ -6,21 +6,27 @@ gameplay layer does not depend on vendor-specific SDKs.
 
 ## Code ownership
 
-- `engine/PoseidonGL33/VR/OpenXRGL.*` owns OpenXR instance/session lifetime,
-  swapchains, actions, optional runtime extensions, and frame submission. It
-  uses the OpenGL graphics binding already used by this engine.
-- `engine/PoseidonGL33/VR/OpenXRAdapter.cpp` connects OpenXR frame state to the
-  engine. Keep coordinate conversion and per-eye projection work here rather
-  than in platform window code.
+- `engine/PoseidonGL33/VR/OpenXRGL.*` owns OpenXR instance/session lifetime
+  and runtime extension setup. `OpenXRInput.cpp` owns actions, interaction
+  profiles, haptics, and runtime controller-model loading. `OpenXRSwapchains.cpp`
+  owns eye swapchains and frame submission. All three use the engine's existing
+  OpenGL graphics binding.
+- `engine/PoseidonGL33/VR/OpenXRAdapter.cpp` owns stereo frame and overlay
+  integration, eye capture, and the desktop mirror. `OpenXRInputAdapter.cpp`
+  converts action/pose state into engine input; `OpenXRControllerAdapter.cpp`
+  draws controller models. Keep coordinate math and user-facing HUD distance
+  policy in the adjacent adapter helper headers rather than window code.
 - `engine/PoseidonGL33/VR/ControllerModelRenderer.*` draws runtime-provided
   controller models when the optional controller-model extension is available,
   and draws the visible aim ray from the active hand.
 - `engine/Poseidon/VR/XRInputSource.hpp` is the renderer-independent input
   snapshot consumed by input, UI, and player code.
 - `engine/Poseidon/World/VR/` contains screen-space comfort effects and turn
-  transition helpers. `engine/Poseidon/UI/Options/` owns the VR settings page.
-- `engine/Poseidon/Core/Profile/UserConfig.*` loads and saves the separate
-  game-folder `vr.cfg`; UI and gameplay read the same `UserConfig` values.
+  transition helpers. `engine/Poseidon/UI/Options/VR/` owns the VR settings
+  page, while `engine/Poseidon/Asset/Addon/VR/` creates and merges its editable
+  resource overlay from the game folder.
+- `engine/Poseidon/Core/Profile/VR/` owns VR defaults, migration, and persistence
+  helpers. `UserConfig` remains the shared settings store read by UI and gameplay.
 
 ## Frame and projection rules
 
@@ -55,6 +61,13 @@ matching stance's authored animations and speed. With smooth crouch disabled,
 the same click plus a vertical flick requests one normal stance step. A center
 band re-arms the next flick.
 
+The height-calibration slider adds a bounded camera offset from -5 m to +5 m
+in 0.2 m steps. It applies to the live local player's first-person and gunner
+views and keeps the camera above the terrain. It does not follow scripted or
+cutscene cameras. For map controls, right-stick click holds the existing right
+mouse pan gesture; right-stick down zooms in and up zooms out. Quest left Y and
+Steam Frame left D-pad-right toggle the map.
+
 The OpenXR pose is runtime data. Controller-model orientation, weapon
 calibration, and CWR human model section orientation are separate transforms;
 keep their offsets explicit so a controller visualization change does not
@@ -68,7 +81,7 @@ capability-checked and must remain optional. A headset is usable only when its
 installed OpenXR runtime supports the graphics binding and exposes compatible
 action profiles. The inherited OpenXR graphics binding currently names Win32
 types directly; cross-platform OpenXR is therefore an outstanding issue listed
-in `OFP-VR-ISSUES.txt`. Windows, Linux, and macOS compile/runtime validation
+in `KNOWN-ISSUES.txt`. Windows, Linux, and macOS compile/runtime validation
 must be reported separately; one runtime's success does not establish support
 for all headsets or drivers.
 
@@ -76,6 +89,6 @@ for all headsets or drivers.
 
 `vr.cfg` is stored beside the game data. Values are clamped when read and
 written. The vignette has a scale-version field because the slider's meaning
-changed: version 2 maps `0..1` strength to `0..60%` eye-image area covered at
+changed: version 2 maps `0..1` strength to `0..90%` eye-image area covered at
 full movement. Keep migrations explicit when changing a persisted setting's
 meaning.

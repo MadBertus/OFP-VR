@@ -1,0 +1,377 @@
+OFP-VR changelog
+===============
+
+This file records changes to the OFP-VR game fork. Its initial baseline
+summarizes the changes to CWR-CE through the 0.103-era source state.
+The inherited engine/game compatibility version stays
+CWR-CE 3.05; OFP-VR has its own version sequence.
+
+0.124 Alpha
+-----------
+- Use one eased movement-vignette envelope for player locomotion and authored
+  camera motion. Reduce the activation threshold, map the mask in at lower
+  walking speeds, and keep the 0.5-second hold plus 1.5-second fade even when
+  the initial mask strength is small. Log target and envelope strength during
+  paired captures.
+- Move the lower-right action menu left and up toward screen center, enlarge
+  its VR text and rows, and give short action lists a minimum width so the box
+  remains visible in the full eye HUD.
+- Move the complete weapon-status panel right and down toward center from its
+  top-left resource anchor. Rebuild background, weapon, and ammo positions
+  from their base layout each frame; leave flat-mode positions unchanged.
+- Review FP and CWR-CE-OG projection math. FP keeps per-eye FOVs, but its
+  Vulkan path has a flipped basis and reduces one eye pose to an X offset;
+  neither is a safer replacement for OFP-VR's full OpenXR pose and CWR tangent
+  projection.
+- Build and deploy OFP-VR 0.124 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Launched with `--vr` under the local Monado QWERTY
+  runtime; OpenXR reached RUNNING and saved both 896x1007 eye images to
+  `Remastered/logs/vr-eye-pair-0001-left.png` and
+  `Remastered/logs/vr-eye-pair-0001-right.png`. The main-menu pair confirms
+  stereo startup and scene rendering at about 56-60 FPS. Monado rejected the
+  simple, Touch, Microsoft, and Index controller profiles in this run, so no
+  mission input was available. It does not show the in-mission action menu or
+  weapon status, so those HUD changes still need mission review.
+
+0.123 Alpha
+-----------
+- Remove a second application of the tracked-hand transform from the firing
+  point and direction. `AnimateProxyMatrix()` already applies that transform
+  through `Man::AnimateMatrix()`, so the shot ray and I-shaped weapon cursor
+  now use the same weapon pose as the rendered proxy. Head-based optics
+  alignment remains in place; verify both aiming modes in headset.
+- Fit the stereo horizon backdrop to the actual off-center eye frusta. Use
+  separate left/right horizontal tangents and derive lower coverage from the
+  lowest bottom-corner ray, including pitch and roll. The flat rendering path
+  is unchanged.
+- Add paired-capture diagnostics for the final controller aim ray and its
+  per-eye projected cursor position, plus horizon coverage extents, to
+  distinguish the bracket cursor and the remaining screen-edge gap.
+- Build and deploy OFP-VR 0.123 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Headset confirmation is still required.
+
+0.122 Alpha
+-----------
+- Inspect Steam Frame eye pairs 7, 8, and 12: the bottom band contains
+  rendered ground texture, appears at the same height in both eyes despite
+  different camera angles, and persists after the 0.121 horizon-skirt extent
+  change. Render the translucent horizon backdrop before terrain in stereo so
+  ground and world geometry draw over it; a new headset capture is needed to
+  confirm the result.
+- Hold the cutscene vignette for 0.5 seconds after motion stops, then ease it
+  out over 1.5 seconds. Keep the release running through brief cutscene-state
+  changes, and use a stronger re-engage threshold to avoid motion jitter.
+- Temporarily disable controller meshes and their thick 3D aim ray at the
+  shared render entry point. Controller input and the separate UI cursor stay
+  active; controller display during cutscenes remains a known issue for later.
+- Move subtitles 10% down from their 0.121 position. Move the action menu an
+  additional 10% toward center horizontally and 10% vertically; move weapon
+  and ammo status an additional 10% toward center, and keep the scroll arrow
+  aligned with the shifted menu.
+- Build and deploy OFP-VR 0.122 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The Windows x64 build passed; headset verification is
+  still needed.
+
+0.121 Alpha
+-----------
+- Use runtime controller-model poses without applying the in-game weapon-hand
+  calibration to those models. Keep calibrated poses on the animated hand and
+  weapon, and hide tracked controller models during mission cutscenes.
+- Suppress the extra 2D sun-ghost chain in stereo rendering while preserving
+  the primary sun flare sprite.
+- Render title/subtitle text through the per-eye HUD plane and raise subtitles
+  by 20% in VR. Move the action menu and weapon/ammo status 20% toward screen
+  center in VR.
+- Project the weapon marker from one shared muzzle-ray point per stereo pair,
+  and apply the tracked right-hand delta to the selected weapon's firing point
+  and direction so they match the rendered weapon.
+- Extend the stereo horizon skirt to the active eye's full lower frustum and
+  add hysteresis to the two-second cutscene vignette fade.
+- Pair 19 and 24 show a rendered ground-textured lower band in both eyes,
+  including indoors; a fresh headset capture is still needed to confirm the
+  horizon-skirt adjustment resolves it.
+- Build and deploy OFP-VR 0.121 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The Windows x64 build passed and the executable was
+  copied to the game folder; headset verification remains open.
+
+0.120 Alpha
+-----------
+- Treat XR axis threshold events as one-frame edges and clear pending events
+  when the input context changes or a hand loses tracking. Remove unused axis
+  history state so stale squeeze/stick input cannot fire in a later screen.
+- Document the staged local body-drag IK hook and its missing grip dispatcher
+  in the known issues list.
+- Build and deploy OFP-VR 0.120 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The build passed; headset verification remains open.
+
+0.119 Alpha
+-----------
+- Split OpenXR runtime setup, action/model input, and swapchain/frame submission
+  into focused source files under `PoseidonGL33/VR`; split engine adapter input,
+  controller drawing, and stereo frame work into neighboring VR files.
+- Move the VR settings page/resource and `vr.cfg` defaults, migration, and
+  persistence into dedicated `VR` subfolders while keeping the shared
+  `UserConfig` API stable. Update the VR architecture notes to match.
+- Fix first-run migration from older per-profile VR settings: `ParamFile::Parse`
+  can return success for a missing file, so existence is checked before a
+  settings file is treated as loaded. Use UTF-8 filesystem helpers for the
+  editable VR resource and legacy file cleanup.
+- Build and deploy OFP-VR 0.119 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The build passed; headset verification remains open.
+
+0.118 Alpha
+-----------
+- Restrict controller models to active menu/map UI scenes; keep them hidden
+  during gameplay, cutscenes, after player death, and when there is no UI.
+- Fix asymmetric CPU clip tests and polygon planes. Vertices are normalized by
+  the left/top FOV tangents, so the right/bottom planes now use the matching
+  right/left and bottom/top ratios. This addresses the right-eye sky cutoff and
+  bottom-edge gaps without changing the OpenXR projection or world camera.
+- Review menu corner captures: the Quest grip-to-aim origins are about 10 cm
+  apart, while the grip remains nearly still as its aim direction sweeps the
+  cursor. Keep the model on the tracked grip pose; these captures do not support
+  a whole-model offset.
+- Fix OFP-VR deployment cleanup to timestamp its own copy operation, so stale
+  logs/captures are cleared while files created during the new test session are
+  retained.
+- Build and deploy OFP-VR 0.118 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. `--version` reports CWR-CE 3.05 and OFP-VR 0.118 Alpha.
+  Headset verification of the clipper fix and controller positions is pending.
+
+0.117 Alpha
+-----------
+- Keep bundled/procedural controller models on the raw tracked grip rotation,
+  while preserving the separately calibrated right hand and weapon pose.
+- Route right-stick-click panning through briefing maps while the tracked
+  pointer is inside the visible map, and select Map/Editor input contexts for
+  briefing, in-world, and editor map scenes.
+- Reviewed the new paired-eye captures and extracted the sky assets. The
+  right-eye gray region is above the horizon; terrain/buildings fill the full
+  eye image, and the right-eye peripheral FOV reaches farther outward than the
+  left. The sky model/texture contains clear-sky bands between clouds, so no
+  viewport overscan or culling change was made.
+- Built and deployed OFP-VR 0.117 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Headset confirmation is still needed.
+
+0.116 Alpha
+-----------
+- Restored controller model drawing in normal gameplay and menu/map scenes,
+  while hiding models during authored cutscenes and after player death.
+- Use runtime model-origin poses only when the runtime supplies the matching
+  controller GLB; bundled controller models stay on the calibrated grip pose.
+- Fixed map input-context priority so right-stick click is delivered as held
+  right mouse while a map is visible over mission options.
+- Added left-stick horizontal strafe and left-stick-click hold-to-run defaults
+  for infantry; updated the saved-control migration and VR controls guide.
+- Investigated the Quest right/bottom edge strips: the 3072×3264 eye captures
+  have rendered pixels at all edges and the runtime FOV maps to the full eye
+  viewport. The remaining headset-only strips appear compositor/optics-side;
+  no unsupported projection overscan was added.
+- Built and deployed OFP-VR 0.116 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Headset confirmation is still needed.
+
+0.115 Alpha
+-----------
+- Rebased runtime controller-model origins onto the same calibrated grip
+  transform used by the animated player hands, preserving each GLB's local
+  origin offset so models follow the tracked hand projection.
+- Shortened the main-menu version label to `CWR-CE 3.05 | OFP-VR 0.115`,
+  removing the unknown build tag, platform/renderer suffix, and Alpha label.
+- Built and deployed OFP-VR 0.115 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Headset confirmation is still needed.
+
+0.114 Alpha
+-----------
+- Mapped the left controller trigger to paired left/right eye screenshot
+  capture and removed the former F12 capture hook.
+- Cleared the full stereo eye target at the start of each eye pass to prevent
+  stale edge pixels, and removed cinematic border drawing in flat and VR modes.
+- Disabled controller-driven hand IK after player death and during authored
+  cutscenes; hide tracked controller models during intro/outro camera sequences.
+- Drive the movement vignette from camera motion during cutscenes and from
+  player motion during normal play.
+- Route force-map screens through the Map input context so right-stick click
+  can act as held RMB for map panning. Headset verification is still needed.
+- Built and deployed OFP-VR 0.114 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered.
+
+0.113 Alpha
+-----------
+- Set right-hand irons/scope aiming as the active Remastered default. New
+  configurations already used this mode; the existing vr.cfg had retained
+  head-based mode from prior testing, so it is now set to 0 (right hand).
+- Confirmed the local gunner optics draw path skips the player body/head mesh
+  and draws the sight overlay directly. Head geometry is therefore not the
+  cause of the centered head-aim sight mismatch; that mode remains experimental
+  pending headset validation of weapon pose and shot registration.
+- Built and deployed OFP-VR 0.113 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The build completed; headset behavior still needs a
+  user check.
+
+0.112 Alpha
+-----------
+- Count right-stick click as right-hand UI activity, so map right-click hold
+  selects the right controller ray before panning.
+- Built and deployed OFP-VR 0.112 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The build completed; headset behavior still needs a
+  user check.
+
+0.111 Alpha
+-----------
+- Added a VR height-calibration slider from -5.0 m to +5.0 m in 0.2 m steps.
+  It offsets the live player's headset camera in first-person and gunner views,
+  preserves the terrain floor clamp, and is stored in the separate vr.cfg.
+- Made the mission map a controller-pointer scene. Right-stick click now holds
+  right mouse while moving the controller ray, so the existing map pan handler
+  drags the map; right-stick down zooms in and up zooms out.
+- Mapped Quest left Y and Steam Frame left D-pad-right to the Map action. Moved
+  the left-controller weapon toggle to X so one Quest button press does not
+  open the map and toggle weapons at the same time.
+- Kept a raw right-controller pose for menu model orientation and aim-marker
+  direction while preserving the calibrated grip pose used by the in-game
+  hand and weapon. Controller models now use the scene's existing sunlight.
+- Increased full-movement radial vignette coverage to 90% of the eye image.
+  Quest headset visibility still needs a fresh movement capture.
+- Built and deployed OFP-VR 0.111 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. The build completed; these changes still need headset
+  verification.
+
+0.109 Alpha
+-----------
+- Added bundled MIT-licensed Meta Quest Touch Plus and Oculus Touch V3 GLB
+  assets. The runtime selects them from the active OpenXR interaction profile
+  and Quest system name when it does not supply a render model.
+- Changed the visible UI controller ray to start at OpenXR's aim pose and end
+  at the final cursor position after the legacy safe-area clamp and same-frame
+  pointer motion. Added staged packaging and Remastered deployment of the
+  controller-model files.
+- Split the VR floating cursor from the weapon cursor: the floating marker
+  follows the tracked right-controller aim ray, while the weapon marker stays
+  on the weapon direction. Added F12 hand/weapon diagnostics and a throttled
+  nominal bullet-ray log for the next headset review.
+- Built and deployed OFP-VR 0.109 Alpha and OpenAL32.dll to Remastered. The
+  build compiled successfully; runtime aiming behavior was not tested.
+
+0.110 Alpha
+-----------
+- Matched the head-based optics firing origin to the rendered rifle by
+  rotating the weapon proxy around its existing origin until the configured
+  muzzle axis aligns with the HMD view. This fixes the bullet-origin mismatch
+  from treating every weapon's +Z axis as its muzzle direction.
+- Built and deployed OFP-VR 0.110 Alpha, OpenAL32.dll, and bundled controller
+  models to Remastered. Prior logs, eye captures, and crash dumps were cleared
+  after deployment. Headset hit-registration still needs a user check.
+
+0.103 Alpha — CWR-CE base work carried into OFP-VR
+--------------------------------------------------
+- Added OpenXR VR mode with lazy first-use initialization, Scroll Lock
+  switching, `--vr` startup, runtime retry/cooldown handling, per-eye OpenGL
+  swapchains, camera tracking, and return to flat mode.
+- Added stereo eye rendering, asymmetric FOV projection, centered monoscopic
+  presentation, configurable UI plane distance, eye screenshots, FPS logging,
+  desktop eye mirroring, foveation capability checks, and render-model loading.
+- Added tracked controller poses, controller models, UI pointer rays, VR menu
+  controls, settings, action bindings, comfort options, teleport/smooth
+  movement, turning, smooth crouch, and controller calibration.
+- Added weapon/irons/scope VR aiming modes, per-eye aiming overlays, tracked
+  hand attachment, arm IK, and the existing local left-grip geometry climbing
+  behavior. Direct grip pickup/drop, vehicle interaction, and human/body grabs
+  remain incomplete.
+- Fixed several stereo projection, terrain alignment, UI scale, eye order,
+  culling, LOD consistency, light visibility, and crash-prone weapon proxy
+  paths; added capture diagnostics for camera, terrain, controllers, and
+  comfort rendering.
+- Added glTF controller-model support, launch-time VR settings/resource setup,
+  player burst-fire sound behavior, and VR code organization under dedicated
+  source directories.
+
+0.104 Alpha
+-----------
+- Added the documented drop-in installation and `--vr` / Scroll Lock launch
+  instructions to README.md; renamed the open-defect list to KNOWN-ISSUES.txt
+  and removed entries that were already closed.
+- Changed right B to reload, right grip to the selected contextual action, and
+  right-stick Y to map/editor zoom while retaining action-menu scrolling.
+- Kept irons/scope camera orientation on the player head anchor in local VR
+  gunner view, avoiding feedback from the weapon/controller transform.
+- Corrected stereo cursor sizing to use each eye's FOV, reset inherited optics
+  offsets before drawing the radial movement vignette, and aligned the visible
+  controller ray with the rendered controller pose.
+- Expanded XR edge culling and cloud coverage, and disabled inherited scissor
+  clipping while rendering OpenXR eye buffers.
+- Built and deployed the Windows x64 executable and OpenAL32.dll to Remastered.
+  Smoke-tested `--vr` with the local Monado QWERTY runtime: the OpenXR session
+  reached running state, both 896×1007 eyes were captured, and the preview
+  sustained about 56–59 FPS. The static pair showed no obvious right/bottom
+  framebuffer strip. Monado rejected controller profile suggestions, so
+  controller input and optics were not validated; physical-headset checks
+  remain open. The run was manually stopped after about 40 seconds and left
+  `Remastered/vr.cfg` unchanged.
+
+0.105 Alpha
+-----------
+- Changed head-based irons/scope alignment to rotate the actual weapon muzzle
+  axis onto the HMD view direction while preserving the weapon proxy origin.
+  Hand-based aiming and its controller-relative pose are unchanged.
+- Changed the movement-vignette input factor to read the deadzoned left XR
+  stick in both smooth and teleport movement modes, while retaining keyboard
+  and other legacy movement input.
+- Expanded only the stereo camera CPU visibility envelope: horizontal/top
+  bounds by 1.25x, the bottom bound by 1.60x, and the near visibility plane to
+  1.5 m behind the camera. The submitted eye projection is unchanged.
+- Made the visible controller beam terminate at the same clamped point as the
+  UI cursor on its HUD plane. No extra controller-model offset was added
+  because the latest captures did not support a reliable calibration.
+- Reviewed the gun-barrel cursor in captures 0007–0009. Its left/right pixel
+  offset matches the asymmetric per-eye FOVs, so the existing per-eye
+  projection was retained.
+- Built and deployed the Windows x64 executable and OpenAL32.dll to Remastered;
+  verified `OFP-VR 0.105 Alpha` with `--version`. Captures and the previous
+  application log were preserved under `tmp/vr-test-2026-12-29-0526` before
+  build automation cleared the Remastered logs.
+- Ran a 0.105 Monado QWERTY smoke preview. OpenXR reached RUNNING, captured
+  both eyes, and held 57–60 FPS for about 45 seconds. The vignette diagnostic
+  reported strength 0.216 at a 100% setting, but no movement input was sent
+  and the game window was not available to the UI automation surface, so its
+  visible edge could not be verified. The run log and eye pair are preserved
+  under `tmp/vr-test-2026-12-29-0558`.
+
+0.106 Alpha
+-----------
+- Restored `GetAppVersion()` to a numeric-leading CWR-CE version string for
+  addon `CfgPatches.requiredVersion` checks and the script `requiredVersion`
+  command. Both continue to parse the inherited CWR-CE 3.05 compatibility
+  version; OFP-VR now uses a separate main-menu display formatter for the
+  combined base/fork label.
+- Kept `APP_VERSION_TEXT` at `3.05` and `APP_VERSION_NUM` at `305`; the fork's
+  independent version advanced to 0.106 Alpha.
+- Built and deployed the Windows x64 executable and OpenAL32.dll to Remastered.
+  Confirmed `--version` reports CWR-CE 3.05 and OFP-VR 0.106 Alpha. The Nogova
+  addon requirement path is corrected in code. `Remastered/AddOns/Noe.pbo` is
+  present; a short flat startup from `Remastered` reached world/font
+  initialization without a `requiredVersion` rejection message. Nogova's
+  in-game visibility still needs confirmation; the startup log is preserved
+  under `tmp/vr-version-smoke-2026-12-29`.
+
+0.107 Alpha
+-----------
+- Added a procedural, shaded 3D Quest Touch-style controller fallback for
+  OpenXR runtimes that do not provide controller render-model GLBs. The Quest
+  3 Virtual Desktop log used the old flat fallback because its active runtime
+  reported the Oculus Touch interaction profile without the render-model
+  extensions.
+- Mapped the Quest Touch left menu button to the same short-tap Escape and
+  550 ms hold player-view toggle behavior used by the Steam Frame right menu
+  button.
+- The Quest's existing 6.5 m HUD value was comfortable in the headset. The
+  headset eye buffer was 3072×3264. The reported edge gap still needs a fresh
+  post-change headset capture before a projection adjustment is justified.
+
+0.108 Alpha
+-----------
+- Set the default VR HUD plane distance to 6.5 m for newly created
+  configurations, matching the distance the Quest 3 user found comfortable.
+  Existing `vr.cfg` settings are preserved.
+- Built and deployed OFP-VR 0.108 Alpha and OpenAL32.dll to Remastered. The
+  Quest 3 log and eye captures from the prior build are preserved under
+  `tmp/quest3-2026-12-29-user-test`.

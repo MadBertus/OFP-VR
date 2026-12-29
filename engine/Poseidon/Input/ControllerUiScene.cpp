@@ -69,6 +69,17 @@ ControllerUiScene EditorMapControllerScene(int ownerIdc)
     return scene;
 }
 
+ControllerUiScene MapControllerScene()
+{
+    ControllerUiScene scene;
+    scene.kind = ControllerSceneKind::Map;
+    scene.activeSection = {ControllerSectionKind::SpatialCursor, CtrlPointer | CtrlConfirm | CtrlCancel, -1};
+    scene.sceneCapabilities = scene.activeSection.capabilities;
+    scene.menuFallbackAllowed = false;
+    scene.consumesConfirmAsPointer = true;
+    return scene;
+}
+
 ControllerUiScene EditorDialogControllerScene(int ownerIdc)
 {
     ControllerUiScene scene = MenuControllerScene();

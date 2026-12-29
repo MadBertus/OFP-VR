@@ -1,5 +1,6 @@
 
 #include <Poseidon/Foundation/Platform/InitBridge.hpp> // IsMenuOverriddenByMod (custom-menu hijack)
+#include <Poseidon/Foundation/Platform/VersionNo.h>
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
 #include <Poseidon/UI/Options/OptionsShell.hpp>
 #include <Poseidon/UI/Options/OptionsScrollList.hpp>
@@ -132,11 +133,20 @@ RString GetAppVersion()
 
     RString renderer = GEngine ? GEngine->GetRendererName() : "No renderer";
 
-    // The base version remains the multiplayer/data compatibility version;
-    // the fork version identifies this build without changing that contract.
-    char buf[224];
-    snprintf(buf, sizeof(buf), "CWR-CE %s | OFP-VR %s (%s, %s)", (const char*)GetVersionString(),
-             OFP_VR_VERSION_TEXT, platform, (const char*)renderer);
+    // Keep this value numeric-leading. Addon and mission `requiredVersion`
+    // checks pass it to VersionToInt, which parses the version at byte zero.
+    char buf[160];
+    snprintf(buf, sizeof(buf), "%s (%s, %s)", (const char*)GetVersionString(), platform, (const char*)renderer);
+    return buf;
+}
+
+RString GetAppDisplayVersion()
+{
+    // Keep the main-menu label short enough for its fixed UI field. The
+    // compatibility getter still returns the CWR-CE version used by addons.
+    char buf[64];
+    snprintf(buf, sizeof(buf), "CWR-CE %s | OFP-VR %d.%03d", APP_VERSION_TEXT,
+             OFP_VR_VERSION_MAJOR, OFP_VR_VERSION_MINOR);
     return buf;
 }
 
@@ -176,7 +186,7 @@ static constexpr int kLangRotationCount = sizeof(kLangRotation) / sizeof(kLangRo
 
 DisplayMain::DisplayMain(ControlsContainer* parent) : Display(parent)
 {
-    _version = GetAppVersion();
+    _version = GetAppDisplayVersion();
 
     // Viewer mode: skip menu control load entirely. The Display still
     // exists as the topmost UI container (so the world's per-frame

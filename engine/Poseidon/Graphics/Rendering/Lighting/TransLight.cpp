@@ -1168,6 +1168,11 @@ __forceinline ClipFlags NeedsClippingInline(Vector3Par point, const Camera& came
     // check _posTrans for all six clipping planes
     float cNear = camera.ClipNear();
     float cFar = camera.ClipFar();
+    // ScaledInvTransform normalizes X by the left tangent and Y by the top
+    // tangent. The opposite sides of an off-center XR frustum therefore do
+    // not land at +1 when right/bottom FOV differs from left/top.
+    const Coord rightScale = camera.Right() / camera.Left();
+    const Coord bottomScale = camera.Bottom() / camera.Top();
     ClipFlags flags = ClipNone;
     if (point.Z() < cNear)
     {
@@ -1182,7 +1187,7 @@ __forceinline ClipFlags NeedsClippingInline(Vector3Par point, const Camera& came
     {
         flags |= ClipLeft; // left clipping plane
     }
-    if (point.Z() < +point.X())
+    if (point.Z() * rightScale < point.X())
     {
         flags |= ClipRight; // right clipping plane
     }
@@ -1191,7 +1196,7 @@ __forceinline ClipFlags NeedsClippingInline(Vector3Par point, const Camera& came
     {
         flags |= ClipTop; // top clipping plane
     }
-    if (point.Z() < +point.Y())
+    if (point.Z() * bottomScale < point.Y())
     {
         flags |= ClipBottom; // bottom clipping plane
     }

@@ -40,6 +40,11 @@ Thanks to the community testers:
 The community continuation welcomes pull requests, ideas, fixes, ports, tests,
 and documentation work in this repository.
 
+## OFP-VR fork
+
+OFP-VR was started and is maintained by **MadBertus**, with development and
+documentation contributions from **OpenAI Codex (Astra)**.
+
 ## Third-party software
 
 This project builds on open-source work. Per-component licenses are listed

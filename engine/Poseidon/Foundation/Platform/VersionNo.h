@@ -5,10 +5,9 @@
 // Keep the CWR-CE engine/data version for compatibility checks. OFP-VR has a
 // separate release sequence so fork releases do not change the base version.
 #define OFP_VR_VERSION_MAJOR 0
-#define OFP_VR_VERSION_MINOR 100
+#define OFP_VR_VERSION_MINOR 124
 #define OFP_VR_VERSION_STAGE "Alpha"
-#define OFP_VR_VERSION_TEXT "0.100 Alpha"
-
+#define OFP_VR_VERSION_TEXT "0.124 Alpha"
 #define APP_NAME "OFP-VR"
 #define APP_NAME_SHORT "OFP-VR"
 

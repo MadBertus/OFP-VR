@@ -1,6 +1,7 @@
 // Configuration.cpp - Implementation of unified configuration system
 
 #include <Poseidon/Core/Config/Configuration.hpp>
+#include <Poseidon/Asset/Addon/VR/VRSettingsResource.hpp>
 #include <Poseidon/UI/Locale/SupportedLanguages.hpp>
 #include <Poseidon/UI/Locale/LanguageRegistry.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>

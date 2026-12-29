@@ -24,6 +24,19 @@ There are three groups:
 The `thirdparty/` directory and all components listed here are **excluded from the
 project's GPL license**; each is governed by its own terms below.
 
+## WebXR Input Profiles controller models
+
+The bundled controller files in
+`engine/PoseidonGL33/VR/assets/controllers/` are the Meta Quest Touch Plus and
+Oculus Touch V3 assets from `@webxr-input-profiles/assets` version 1.0.20. The
+upstream package provides its `.glb` assets under the MIT license
+([upstream package](https://github.com/immersive-web/webxr-input-profiles/tree/main/packages/assets)); the exact
+license text is included as
+[`WEBXR_INPUT_PROFILES_LICENSE.md`](engine/PoseidonGL33/VR/assets/controllers/WEBXR_INPUT_PROFILES_LICENSE.md).
+The upstream project notes that device trademarks shown in hardware models are
+not licensed for derivative skins or product endorsement. OFP-VR uses these
+files only to depict the matching physical controllers.
+
 ---
 
 # 1. Vendored components (in `thirdparty/`)

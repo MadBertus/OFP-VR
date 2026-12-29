@@ -125,7 +125,16 @@ void World_ClearTriViewOverride()
 
 void World::UpdateInputContext()
 {
-    InputSubsystem::Instance().SetContext(ResolveInputContext());
+    InputContext context = ResolveInputContext();
+    // Front-end map pages are UI displays and may live over the Menu context
+    // even though their controller scene uses the map pointer. Match the
+    // active pointer scene so right-stick click can be read as held RMB there.
+    const ControllerUiScene controllerScene = GetControllerUiScene();
+    if (controllerScene.kind == ControllerSceneKind::Map)
+        context = InputContext::Map;
+    else if (controllerScene.kind == ControllerSceneKind::EditorMap)
+        context = InputContext::Editor;
+    InputSubsystem::Instance().SetContext(context);
 }
 
 void World::TriggerVRTransition()
@@ -152,6 +161,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
     OLink<EntityAI> camAI = dyn_cast<EntityAI, Entity>(camVehicle);
     OLink<Person> person = FocusOn() ? FocusOn()->GetPerson() : nullptr;
     AIUnit* focusedUnit = FocusOn();
+    // Title effects also carry ordinary gameplay subtitles, so they are not
+    // enough to identify a cutscene. Keep cutscene-only VR behavior tied to
+    // scripted/camera effects and the main-menu intro mode.
+    const bool vrCutsceneActive = _mode == GModeIntro || _cameraEffect || GetCameraScript() || _cutEffect;
     const bool vrTransitionEligible = GEngine && GEngine->IsStereoModeRequested() &&
                                       USER_CONFIG.vrTransitionFrames && _camType == CamInternal && person &&
                                       person->IsLocal() && focusedUnit && focusedUnit->IsFreeSoldier();
@@ -513,7 +526,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         if (!HasMap() || _map->IsTopmost())
         {
-            if (input.GetActionToDo(UAPersonView) || input.GetXRInputSource().rightMenuLongPressPressed)
+            if (input.GetActionToDo(UAPersonView) || input.GetXRInputSource().rightMenuLongPressPressed ||
+                input.GetXRInputSource().leftMenuLongPressPressed)
             {
                 if (_cameraExternal)
                 {
@@ -1249,7 +1263,23 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 {
                     case CamGunner:
                     {
-                        transform = cameraVehicle->Transform() * cameraVehicle->InsideCamera(_camType);
+                        const XRInputSource& xr = input.GetXRInputSource();
+                        const Man* vrMan = dyn_cast<Man, EntityAI>(camAI.GetLink());
+                        if (GEngine && GEngine->IsStereoModeRequested() && xr.active && vrMan && vrMan->IsLocal())
+                        {
+                            // In VR the gunner camera must use the player's
+                            // head anchor, never the weapon proxy. In hand aim
+                            // mode that proxy follows the controller; in head
+                            // aim mode it follows the camera. Using it here
+                            // feeds either pose back into the next camera
+                            // frame and compounds HMD rotation. OpenXR adds
+                            // each tracked eye pose later in the stereo pass.
+                            transform = cameraVehicle->Transform() * cameraVehicle->InsideCamera(CamInternal);
+                        }
+                        else
+                        {
+                            transform = cameraVehicle->Transform() * cameraVehicle->InsideCamera(_camType);
+                        }
                         camInsideVehicle = dyn_cast<Entity, Object>(cameraVehicle);
                     }
                     break;
@@ -1310,6 +1340,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // with the character. The matching authored stance is selected
         // separately by the player's movement controller.
         Man* vrHeadHeightMan = person ? dyn_cast<Man, Person>(person.GetLink()) : nullptr;
+        const float vrHeightCalibration = std::isfinite(USER_CONFIG.vrHeightCalibrationMeters)
+                                              ? std::clamp(USER_CONFIG.vrHeightCalibrationMeters, -5.0f, 5.0f)
+                                              : 0.0f;
+        const bool vrPlayerCameraActive = GEngine && GEngine->IsStereoModeRequested() && person &&
+                                          person->IsLocal() && focusedUnit &&
+                                          focusedUnit->GetLifeState() == AIUnit::LSAlive &&
+                                          (_camType == CamInternal || _camType == CamGunner) &&
+                                          !_cameraScript && !_cutEffect && !_cameraEffect &&
+                                          _scene.GetLandscape();
         const bool vrHeadHeightActive = GEngine && GEngine->IsStereoModeRequested() &&
                                         USER_CONFIG.vrHeadHeightControl && _camType == CamInternal && person &&
                                         person->IsLocal() && focusedUnit &&
@@ -1340,7 +1379,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     _vrHeadHeightMeters = std::clamp(_vrHeadHeightMeters + heightAxis * noAccDeltaT,
                                                      0.2f, 2.2f);
             }
-            camPos[1] = std::max(bodyOriginY + _vrHeadHeightMeters, groundY + 0.1f);
+            camPos[1] = std::max(bodyOriginY + _vrHeadHeightMeters + vrHeightCalibration, groundY + 0.1f);
             transform.SetPosition(camPos);
             if (vrHeadHeightMan)
                 vrHeadHeightMan->SetVRHeadHeightStance(_vrHeadHeightMeters, true);
@@ -1348,6 +1387,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
         else
         {
             _vrHeadHeightInitialized = false;
+            if (vrPlayerCameraActive && std::fabs(vrHeightCalibration) > 0.0001f)
+            {
+                Vector3 camPos = transform.Position();
+                const float groundY = _scene.GetLandscape()->SurfaceYAboveWater(camPos.X(), camPos.Z());
+                camPos[1] = std::max(camPos.Y() + vrHeightCalibration, groundY + 0.1f);
+                transform.SetPosition(camPos);
+            }
             if (vrHeadHeightMan)
                 vrHeadHeightMan->SetVRHeadHeightStance(0.0f, false);
         }
@@ -1514,6 +1560,35 @@ void World::Simulate(float deltaT, bool& enableDraw)
         EnableHWTLState = false;
     }
     const Matrix4 baseCameraTransform = _scene.GetCamera()->Transform();
+    float vrCutsceneCameraMotionFactor = 0.0f;
+    if (stereoFrame && vrCutsceneActive)
+    {
+        const Vector3 cameraPosition = baseCameraTransform.Position();
+        const Vector3 cameraDirection = baseCameraTransform.Direction().Normalized();
+        const Vector3 cameraUp = baseCameraTransform.DirectionUp().Normalized();
+        if (_vrCutsceneCameraSampleValid && noAccDeltaT > 0.001f)
+        {
+            const float distance = sqrt((cameraPosition - _vrCutscenePreviousCameraPosition).SquareSize());
+            const float linearSpeed = distance / noAccDeltaT;
+            const float directionAngle = acos(std::clamp(cameraDirection * _vrCutscenePreviousCameraDirection,
+                                                         -1.0f, 1.0f));
+            const float upAngle = acos(std::clamp(cameraUp * _vrCutscenePreviousCameraUp, -1.0f, 1.0f));
+            const float angularSpeedDegrees = std::max(directionAngle, upAngle) * (180.0f / 3.14159265f) /
+                                              noAccDeltaT;
+            vrCutsceneCameraMotionFactor = std::clamp(std::max(linearSpeed / 5.0f,
+                                                               angularSpeedDegrees / 120.0f),
+                                                      0.0f, 1.0f);
+        }
+        _vrCutscenePreviousCameraPosition = cameraPosition;
+        _vrCutscenePreviousCameraDirection = cameraDirection;
+        _vrCutscenePreviousCameraUp = cameraUp;
+        _vrCutsceneCameraSampleValid = true;
+    }
+    else
+    {
+        _vrCutsceneCameraSampleValid = false;
+    }
+    const float vrCutsceneCameraSpeed = vrCutsceneCameraMotionFactor * 5.0f;
     const Coord baseCameraNear = _scene.GetCamera()->Near();
     const Coord baseCameraFar = _scene.GetCamera()->Far();
     const Coord baseCameraLeft = _scene.GetCamera()->Left();
@@ -1569,7 +1644,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                                       stereoViews[1].up + stereoViews[1].down) * 0.25f;
     }
 
-    // F12 eye captures also record the shared camera frame and a nearest
+    // Paired-eye captures also record the shared camera frame and a nearest
     // center-ray world/terrain sample. This lets a capture distinguish a
     // camera-projection issue from a vehicle that is actually above terrain.
     if (stereoFrame && GEngine->IsStereoEyeScreenshotCapturePending())
@@ -1595,6 +1670,17 @@ void World::Simulate(float deltaT, bool& enableDraw)
                      bodyDirection.X(), bodyDirection.Y(), bodyDirection.Z(),
                      internalDirection.X(), internalDirection.Y(), internalDirection.Z(),
                      gunnerDirection.X(), gunnerDirection.Y(), gunnerDirection.Z());
+
+            const int captureWeapon = viewMan->SelectedWeapon();
+            if (captureWeapon >= 0 && captureWeapon < viewMan->NMagazineSlots())
+            {
+                const Vector3 muzzle = viewMan->PositionModelToWorld(viewMan->GetWeaponPoint(captureWeapon));
+                const Vector3 muzzleDirection = viewMan->GetWeaponDirection(captureWeapon);
+                LOG_INFO(Graphics,
+                         "OpenXR capture weapon opticsMode={} slot={} muzzle=({:.3f},{:.3f},{:.3f}) D=({:.4f},{:.4f},{:.4f})",
+                         USER_CONFIG.vrOpticsAimMode, captureWeapon, muzzle.X(), muzzle.Y(), muzzle.Z(),
+                         muzzleDirection.X(), muzzleDirection.Y(), muzzleDirection.Z());
+            }
         }
         LOG_INFO(Graphics,
                  "OpenXR capture shared stereo LOD reference P=({:.3f},{:.3f},{:.3f}) horizontalScale={:.4f} verticalScale={:.4f}",
@@ -1624,10 +1710,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             const XRHandInput& tracked = xrInput.hands[hand];
             LOG_INFO(Graphics,
-                     "OpenXR capture hand {} active={} gripValid={} P=({:.3f},{:.3f},{:.3f}) Q=({:.3f},{:.3f},{:.3f},{:.3f})",
+                     "OpenXR capture hand {} active={} gripValid={} gripP=({:.3f},{:.3f},{:.3f}) gripQ=({:.3f},{:.3f},{:.3f},{:.3f}) aimValid={} aimP=({:.3f},{:.3f},{:.3f}) aimQ=({:.3f},{:.3f},{:.3f},{:.3f})",
                      hand, tracked.active, tracked.gripPoseValid, tracked.gripPosition[0], tracked.gripPosition[1],
                      tracked.gripPosition[2], tracked.gripOrientation[0], tracked.gripOrientation[1],
-                     tracked.gripOrientation[2], tracked.gripOrientation[3]);
+                     tracked.gripOrientation[2], tracked.gripOrientation[3], tracked.aimPoseValid,
+                     tracked.aimPosition[0], tracked.aimPosition[1], tracked.aimPosition[2],
+                     tracked.aimOrientation[0], tracked.aimOrientation[1], tracked.aimOrientation[2],
+                     tracked.aimOrientation[3]);
         }
 
         if (landscape)
@@ -1709,7 +1798,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             eyeCamera.SetTransform(eyeTransform);
             eyeCamera.SetPerspectiveOffCenter(baseCameraNear, baseCameraFar, stereoViews[renderEye].left,
                                               stereoViews[renderEye].right, stereoViews[renderEye].up,
-                                              stereoViews[renderEye].down, stereoFrame);
+                                              stereoViews[renderEye].down, stereoFrame, stereoFrame);
             eyeCamera.Adjust(GEngine);
             _scene.SetStereoLODReference(stereoLodReferencePosition, stereoLodReferenceScale,
                                          stereoLodReferenceTopScale, renderEye == 0);
@@ -1739,7 +1828,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // Viewer mode: solid charcoal background — no fog-color cast on the model.
             if (AppConfig::Instance().IsViewerMode())
                 color = PackedColor(Color(0.18f, 0.18f, 0.20f, 1.0f));
-            GEngine->InitDraw(clear, color);
+            // Each XR eye is a complete swapchain image. Clear it every frame
+            // so stale pixels cannot leave thin right/bottom strips when the
+            // game skips its legacy flat-mode clear.
+            GEngine->InitDraw(clear || stereoFrame, color);
             // Legacy world billboards, cloudlets, rain, and flares are
             // projected to screen vertices. They belong to the full tracked
             // eye view; compact scaling is reserved for the legacy UI plane.
@@ -1949,10 +2041,33 @@ void World::Simulate(float deltaT, bool& enableDraw)
     if (enableDraw && stereoFrame)
         GEngine->SetXRHeadLockedOverlay(false);
 
-    if (enableDraw && stereoFrame)
+    // Keep tracked controller models visible while the player is using a UI
+    // scene. The main menu also uses GModeIntro for its moving background, so
+    // only treat that mode as a controller-hidden cutscene when no menu UI is
+    // active.
+    // The main menu may have an intro camera effect/script of its own, so let
+    // any active non-gameplay UI scene override those background-only flags.
+    const ControllerUiScene controllerScene = GetControllerUiScene();
+    const bool menuUiScene = controllerScene.kind != ControllerSceneKind::None &&
+                             controllerScene.kind != ControllerSceneKind::Gameplay &&
+                             controllerScene.kind != ControllerSceneKind::Viewer;
+    Person* realPlayer = GetRealPlayer();
+    // Both the front-end backdrop and mission intros can use GModeIntro. A
+    // real player identifies the mission case, where tracked controller
+    // models must stay hidden even if a menu-like UI is temporarily active.
+    const bool vrMainMenuBackground = _mode == GModeIntro && menuUiScene && !realPlayer;
+    const bool vrControllerCutsceneActive = vrCutsceneActive && !vrMainMenuBackground;
+    const bool vrPlayerDead = realPlayer &&
+        (!realPlayer->Brain() || realPlayer->Brain()->GetLifeState() == AIUnit::LSDead);
+    // Hide the controller meshes and their thick 3D aim ray until their pose
+    // is reliable throughout cutscenes. XR input and the separate UI cursor
+    // remain active; this only disables the controller visual pass.
+    constexpr bool vrControllerVisualsEnabled = false;
+    if (vrControllerVisualsEnabled && enableDraw && stereoFrame && menuUiScene && !vrControllerCutsceneActive &&
+        !vrPlayerDead)
     {
         GEngine->DrawVRControllerModels(_stereoBaseCameraTransform, input.GetXRInputSource(),
-                                        GetControllerUiScene());
+                                        controllerScene);
     }
 
     perf.Mark(Dev::FrameProfiler::PhaseDrawPost);
@@ -2062,9 +2177,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
             }
             if (_titleEffect)
             {
-                GEngine->SetXRHeadLockedOverlay(true);
+                // Titles and subtitles are screen UI. Use the same per-eye
+                // HUD-plane projection as menus so they get the correct
+                // stereo disparity instead of being stamped at identical
+                // screen coordinates in both eyes.
                 _titleEffect->Draw();
-                GEngine->SetXRHeadLockedOverlay(false);
             }
         }
     } // if (enableDraw)
@@ -2074,37 +2191,116 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // Per-eye comfort vignette: keep it in the full head-locked eye view,
         // with a central aperture that narrows with player movement.
         const float vignetteSetting = USER_CONFIG.vrVignetteIntensity;
-        const bool vignetteEligible = stereoFrame && camAI && person && person->IsLocal() &&
-                                      (GWorld->CameraOn() == person || GWorld->CameraOn() == camAI);
-        const float vignetteSpeed = camAI ? camAI->ObjectSpeed().Size() : 0.0f;
+        const bool playerCameraEligible = camAI && person && person->IsLocal() &&
+                                          (GWorld->CameraOn() == person || GWorld->CameraOn() == camAI);
+        const bool vignetteFadePending = _vrVignetteMotionFactor > 0.0f || _vrVignetteFadeActive ||
+                                         _vrVignetteHoldRemaining > 0.0f;
+        const bool vignetteEligible =
+            stereoFrame && (vrCutsceneActive || vignetteFadePending || playerCameraEligible);
+        // During authored cutscenes, body movement should not vignette a
+        // stationary view. Track the camera's own movement instead.
+        const float vignetteSpeed = vrCutsceneActive ? vrCutsceneCameraSpeed
+                                                      : (camAI ? camAI->ObjectSpeed().Size() : 0.0f);
         float movementInputFactor = 0.0f;
-        if (vignetteEligible)
+        if (vignetteEligible && !vrCutsceneActive)
         {
             const XRInputSource& xr = input.GetXRInputSource();
             const XRHandInput& left = xr.hands[static_cast<size_t>(XRHand::Left)];
-            float forwardInput = 0.0f;
-            float strafeInput = 0.0f;
-            if (USER_CONFIG.vrTeleportMovement && xr.active && left.active)
+            // Read the already clamped/deadzoned OpenXR stick directly in both
+            // smooth and teleport modes. The legacy action path can be zero
+            // while XR owns locomotion, which leaves the comfort vignette
+            // disabled even when the player is pushing the left stick.
+            float xrStickFactor = 0.0f;
+            if (xr.active && left.active)
             {
-                forwardInput = -left.axes[static_cast<size_t>(XRAxis::ThumbstickY)];
-                strafeInput = left.axes[static_cast<size_t>(XRAxis::ThumbstickX)];
+                const float stickX = left.axes[static_cast<size_t>(XRAxis::ThumbstickX)];
+                const float stickY = left.axes[static_cast<size_t>(XRAxis::ThumbstickY)];
+                xrStickFactor = std::clamp(std::hypot(stickX, stickY), 0.0f, 1.0f);
             }
-            else
-            {
-                forwardInput = input.GetAction(InputContext::Infantry, UAMoveForward) -
-                               input.GetAction(InputContext::Infantry, UAMoveBack);
-                strafeInput = input.GetAction(InputContext::Infantry, UAMoveRight) -
-                              input.GetAction(InputContext::Infantry, UAMoveLeft);
-            }
-            movementInputFactor = std::clamp(std::hypot(forwardInput, strafeInput), 0.0f, 1.0f);
+
+            const float forwardInput = input.GetAction(InputContext::Infantry, UAMoveForward) -
+                                       input.GetAction(InputContext::Infantry, UAMoveBack);
+            const float strafeInput = input.GetAction(InputContext::Infantry, UAMoveRight) -
+                                      input.GetAction(InputContext::Infantry, UAMoveLeft);
+            const float actionFactor = std::clamp(std::hypot(forwardInput, strafeInput), 0.0f, 1.0f);
+            movementInputFactor = std::max(xrStickFactor, actionFactor);
         }
-        const float speedFactor = std::max(std::min(1.0f, vignetteSpeed / 5.0f), movementInputFactor);
-        const float vignetteStrength = vignetteSetting * speedFactor;
+        // Bring the mask in at lower walking speeds while preserving the full
+        // stick range. A shared envelope below prevents small speed samples
+        // from blinking across the draw/no-draw threshold.
+        const float speedFactor = std::max(std::min(1.0f, vignetteSpeed / 2.5f), movementInputFactor);
+        // Use the same attack, hold, and release rules for normal locomotion
+        // and cutscene-camera motion. Update once per stereo frame so both
+        // eyes receive identical strength and release time.
+        if (renderEye == 0)
+        {
+            if (stereoFrame)
+            {
+                constexpr float movementThreshold = 0.005f;
+                constexpr float resumeThreshold = 0.0025f;
+                constexpr float attackDuration = 0.10f;
+                constexpr float holdDuration = 0.5f;
+                constexpr float fadeDuration = 1.5f;
+                const float activeThreshold = _vrVignetteFadeActive ? resumeThreshold : movementThreshold;
+                const float frameDelta = std::clamp(noAccDeltaT, 0.0f, 0.1f);
+                if (vignetteEligible && speedFactor > activeThreshold)
+                {
+                    const float attackBlend = 1.0f - std::exp(-frameDelta / attackDuration);
+                    _vrVignetteMotionFactor += (speedFactor - _vrVignetteMotionFactor) * attackBlend;
+                    _vrVignetteFadeActive = false;
+                    _vrVignetteHoldRemaining = holdDuration;
+                    _vrVignetteFadeRemaining = fadeDuration;
+                }
+                else if (_vrVignetteMotionFactor > 0.0f)
+                {
+                    // Retain even a weak mask through brief movement pauses,
+                    // then fade from its actual current strength over the
+                    // same two-second schedule used at full strength.
+                    if (!_vrVignetteFadeActive)
+                    {
+                        _vrVignetteFadeStartFactor = _vrVignetteMotionFactor;
+                        _vrVignetteHoldRemaining = holdDuration;
+                        _vrVignetteFadeRemaining = fadeDuration;
+                        _vrVignetteFadeActive = true;
+                    }
+
+                    if (_vrVignetteHoldRemaining > 0.0f)
+                    {
+                        _vrVignetteHoldRemaining = std::max(0.0f, _vrVignetteHoldRemaining - frameDelta);
+                        _vrVignetteMotionFactor = _vrVignetteFadeStartFactor;
+                    }
+                    else if (_vrVignetteFadeActive)
+                    {
+                        _vrVignetteFadeRemaining = std::max(0.0f, _vrVignetteFadeRemaining - frameDelta);
+                        const float progress = 1.0f - (_vrVignetteFadeRemaining / fadeDuration);
+                        const float easedProgress = progress * progress * (3.0f - 2.0f * progress);
+                        _vrVignetteMotionFactor = _vrVignetteFadeStartFactor * (1.0f - easedProgress);
+                        if (_vrVignetteFadeRemaining <= 0.0f)
+                        {
+                            _vrVignetteMotionFactor = 0.0f;
+                            _vrVignetteFadeStartFactor = 0.0f;
+                            _vrVignetteFadeActive = false;
+                        }
+                    }
+                }
+            }
+            else if (!stereoFrame)
+            {
+                _vrVignetteMotionFactor = 0.0f;
+                _vrVignetteFadeStartFactor = 0.0f;
+                _vrVignetteFadeRemaining = 0.0f;
+                _vrVignetteHoldRemaining = 0.0f;
+                _vrVignetteFadeActive = false;
+            }
+        }
+
+        const float vignetteStrength = vignetteSetting * _vrVignetteMotionFactor;
         if (stereoFrame && renderEye == 0 && GEngine->IsStereoEyeScreenshotCapturePending())
         {
             LOG_INFO(Graphics,
-                     "OpenXR vignette capture: eligible={} speed={:.3f}m/s inputFactor={:.3f} speedFactor={:.3f} setting={:.3f} strength={:.3f}",
-                     vignetteEligible, vignetteSpeed, movementInputFactor, speedFactor, vignetteSetting,
+                     "OpenXR vignette capture: eligible={} cutscene={} speed={:.3f}m/s inputFactor={:.3f} target={:.4f} envelope={:.4f} hold={:.3f}s fading={} setting={:.3f} strength={:.4f}",
+                     vignetteEligible, vrCutsceneActive, vignetteSpeed, movementInputFactor, speedFactor,
+                     _vrVignetteMotionFactor, _vrVignetteHoldRemaining, _vrVignetteFadeActive, vignetteSetting,
                      vignetteStrength);
         }
         if (vignetteEligible && vignetteSetting > 0.001f)
@@ -2112,6 +2308,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             if (vignetteStrength > 0.001f)
             {
                 GEngine->SetXRHeadLockedOverlay(true);
+                // Weapon optics can leave a translated/scaled head-locked
+                // overlay transform behind. The comfort mask covers the full
+                // eye, so explicitly clear that transform before drawing it.
+                GEngine->SetXRHeadLockedOverlayTransform(0.0f, 0.0f, 1.0f);
                 MipInfo whiteMip = GEngine->TextBank()->UseMipmap(GPreloadedTextures.New(TextureWhite), 0, 0);
                 Poseidon::VR::DrawComfortVignette(*GEngine, whiteMip, vignetteStrength);
                 GEngine->SetXRHeadLockedOverlay(false);

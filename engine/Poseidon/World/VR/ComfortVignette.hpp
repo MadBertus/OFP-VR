@@ -34,10 +34,10 @@ inline void DrawComfortVignette(Engine& engine, const MipInfo& whiteMip, float s
     const float centerY = viewHeight * 0.5f;
     const float outerRadius = std::hypot(centerX, centerY) + 1.0f;
 
-    // At full setting and full locomotion speed, darken about 60% of the eye
-    // image while leaving a clear central aperture. Defining the aperture by
+    // At full setting and full locomotion speed, cover about 90% of the eye
+    // image while leaving a small clear central aperture. Defining the aperture by
     // image area keeps the target coverage stable across eye aspect ratios.
-    constexpr float maxCoverage = 0.60f;
+    constexpr float maxCoverage = 0.90f;
     constexpr float pi = 3.14159265358979323846f;
     const float coverage = maxCoverage * strength;
     const float clearArea = (1.0f - coverage) * viewWidth * viewHeight;
@@ -50,7 +50,7 @@ inline void DrawComfortVignette(Engine& engine, const MipInfo& whiteMip, float s
     const float featherRadius = std::min(outerRadius, innerRadius + featherWidth);
 
     const PackedColor clearColor(Color(0.0f, 0.0f, 0.0f, 0.0f));
-    const PackedColor edgeColor(Color(0.0f, 0.0f, 0.0f, 0.95f * strength));
+    const PackedColor edgeColor(Color(0.0f, 0.0f, 0.0f, strength));
     constexpr int segmentCount = 96;
     constexpr float fullTurn = 6.2831853071795864769f;
     const Rect2DPixel eyeClip(0.0f, 0.0f, viewWidth, viewHeight);

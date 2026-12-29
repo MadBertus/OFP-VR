@@ -6,6 +6,10 @@ set(POSEIDON_GL33_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/EngineGL33.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GLVertexAttribLayouts.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VR/OpenXRGL.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VR/ControllerModelRenderer.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VR/OpenXRAdapterMath.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VR/OpenXRAdapterSettings.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VR/OpenXRResultNames.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SDLEventWindow.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ShaderSources.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/TextureGL33.hpp
@@ -59,6 +63,10 @@ endif()
 
 if(WIN32)
     target_link_libraries(PoseidonGL33 PUBLIC opengl32)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(OpenGL REQUIRED COMPONENTS OpenGL GLX)
+    find_package(X11 REQUIRED)
+    target_link_libraries(PoseidonGL33 PUBLIC OpenGL::GL OpenGL::GLX X11::X11)
 else()
     find_package(OpenGL REQUIRED)
     target_link_libraries(PoseidonGL33 PUBLIC OpenGL::GL)

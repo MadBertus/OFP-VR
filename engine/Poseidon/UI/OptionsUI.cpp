@@ -1,6 +1,6 @@
 
 #include <Poseidon/UI/Options/OptionsShell.hpp>
-#include <Poseidon/UI/Options/VRSettingsPage.hpp>
+#include <Poseidon/UI/Options/VR/VRSettingsPage.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>

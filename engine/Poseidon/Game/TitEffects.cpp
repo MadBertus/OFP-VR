@@ -171,8 +171,6 @@ class TitleEffectBasic : public TitleEffectTimed
 
     Ref<Display> _rsc;
     RefArray<LODShapeWithShadow> _rscOverlayShapes;
-    bool _rscObjectDisplayPillarbox = false;
-    bool _rscOverlayPillarbox = false;
     float _yOffset;
 
     void DrawText();
@@ -314,11 +312,9 @@ void TitleEffectBasic::Init(const ParamEntry& rsc)
         }
         if (!useDisplayObjectPath && _rscOverlayShapes.Size() > 0)
         {
-            _rscOverlayPillarbox = true;
             return;
         }
         _rscOverlayShapes.Clear();
-        _rscObjectDisplayPillarbox = useDisplayObjectPath;
     }
 
     _rsc = new DisplayTitle;
@@ -334,6 +330,10 @@ void TitleEffectBasic::Init(LODShapeWithShadow* shape, Vector3Val camera)
 void TitleEffectBasic::DrawText()
 {
     float top = 0.5 + _textYOffset;
+    // The lower text style is used for subtitles. Raise it by 10% of the
+    // normalized eye height only in stereo; flat mode keeps its authored spot.
+    if (GEngine && GEngine->IsStereoRendering() && _textYOffset > 0.0f)
+        top -= 0.10f;
     PackedColor fColor(Color(1, 1, 1, _alpha));
     const TitleShadowOffset shadow = SubtitleShadowOffset(GEngine->Width2D(), GEngine->Height2D());
     for (int i = 0; i < _texts.Size(); i++)
@@ -368,7 +368,6 @@ void TitleEffectBasic::DrawObject()
     PackedColor color(Color(1, 1, 1, _alpha));
     _object->SetConstantColor(color);
     _object->Draw(0, ClipAll, *_object);
-    Object::DrawWidescreenPillarbox(/*requireGameplayActive*/ false, /*force*/ true);
     // restore camera
     GScene->SetCamera(oldCam);
 }
@@ -381,13 +380,9 @@ void TitleEffectBasic::DrawRsc()
         const bool preserve4x3 = AspectRatio::ArePillarboxBarsEnabled();
         for (int i = 0; i < _rscOverlayShapes.Size(); ++i)
             Object::Draw2D(_rscOverlayShapes[i], 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3);
-        if (_rscOverlayPillarbox)
-            Object::DrawWidescreenPillarbox(/*requireGameplayActive*/ false);
         return;
     }
     _rsc->DrawHUD(nullptr, _alpha);
-    if (_rscObjectDisplayPillarbox)
-        Object::DrawWidescreenPillarbox(/*requireGameplayActive*/ false, /*force*/ true);
 }
 
 void TitleEffectBasic::Draw()

@@ -765,17 +765,19 @@ class Man: public Person
 	LODShapeWithShadow *GetOpticsModel(Person *person) override;
 
 	void ShowHead(int level, bool show = true) override;
-	void ShowWeapons(bool showPrimary = true, bool showSecondary = true) override;
-	void SetVRGrabTarget(bool rightHand, Vector3Par worldTarget, Vector3Par contactLocal)
-	{
-		_vrGrabTargetRightHand = rightHand;
-		_vrGrabTargetWorld = worldTarget;
-		_vrGrabContactLocal = contactLocal;
-		_vrGrabTargetActive = true;
-	}
-	void ClearVRGrabTarget() { _vrGrabTargetActive = false; }
+    void ShowWeapons(bool showPrimary = true, bool showSecondary = true) override;
+    // Staged local body-drag target for the VR arm IK path. Grip interaction has
+    // not been wired to this hook yet; KNOWN-ISSUES records that limitation.
+    void SetVRGrabTarget(bool rightHand, Vector3Par worldTarget, Vector3Par contactLocal)
+    {
+        _vrGrabTargetRightHand = rightHand;
+        _vrGrabTargetWorld = worldTarget;
+        _vrGrabContactLocal = contactLocal;
+        _vrGrabTargetActive = true;
+    }
+    void ClearVRGrabTarget() { _vrGrabTargetActive = false; }
 
-	protected:
+  protected:
 	void SwitchMove(MoveId id, ActionContextBase *context);
 
 	void SelectPrimaryWeapon();

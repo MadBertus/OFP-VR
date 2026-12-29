@@ -81,6 +81,7 @@ ControllerUiSection GameplaySection(int ownerIdc = -1);
 
 ControllerUiScene MenuControllerScene();
 ControllerUiScene EditorMapControllerScene(int ownerIdc = -1);
+ControllerUiScene MapControllerScene();
 ControllerUiScene EditorDialogControllerScene(int ownerIdc = -1);
 ControllerUiScene GameplayControllerScene();
 ControllerUiScene PauseMenuControllerScene();

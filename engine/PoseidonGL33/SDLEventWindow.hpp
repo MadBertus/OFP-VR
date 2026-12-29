@@ -30,7 +30,6 @@ class SDLEventWindow
     bool _mouseGrab = true;
     bool _altEnterConsumed = false;
     bool _fullscreenTransitioning = false; // blocks phantom Alt+Enter during transition
-    bool _vrCaptureKeyConsumed = false;
     Uint64 _lastStereoToggleAttemptTicks = 0;
     bool _hasStereoToggleAttempt = false;
 
@@ -117,27 +116,6 @@ class SDLEventWindow
                     }
                 }
                 continue;
-            }
-
-            // F12 queues a fresh left/right eye pair while VR is active. Keep
-            // the key's matching release out of game input after consuming the
-            // press; in flat mode F12 retains its existing game binding.
-            if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
-                event.key.scancode == SDL_SCANCODE_F12)
-            {
-                if (event.type == SDL_EVENT_KEY_DOWN && _vrCaptureKeyConsumed)
-                    continue;
-                if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && ::Poseidon::GEngine &&
-                    ::Poseidon::GEngine->QueueStereoEyeScreenshotCapture())
-                {
-                    _vrCaptureKeyConsumed = true;
-                    continue;
-                }
-                if (event.type == SDL_EVENT_KEY_UP && _vrCaptureKeyConsumed)
-                {
-                    _vrCaptureKeyConsumed = false;
-                    continue;
-                }
             }
 
             // When the ImGui panel is focused over a slider / text input,

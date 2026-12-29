@@ -36,8 +36,13 @@ inline int VersionToInt(const RString& str)
     return VersionToInt((const char*)str);
 }
 
-// Engine version string (e.g. "1.99"); defined in OptionsUI.cpp.
+// Numeric-leading CWR-CE compatibility version (e.g. "3.05-unknown (x64, OpenGL)").
+// Addon `requiredVersion` and script `requiredVersion` parse this string.
 RString GetAppVersion();
+
+// Human-readable label for the main menu. This may include the OFP-VR fork
+// version; callers must not use it for CWR-CE compatibility checks.
+RString GetAppDisplayVersion();
 
 //! The build's version tag with the runtime --dev suffix applied for non-release
 //! builds. Resolves BUILD_VERSION_TAG ("release" -> empty, else the tag); when

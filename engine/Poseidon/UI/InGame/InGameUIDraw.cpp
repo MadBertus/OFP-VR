@@ -545,52 +545,66 @@ void UIActions::OnDraw()
 
     const int w = GLOB_ENGINE->Width2D();
     const int h = GLOB_ENGINE->Height2D();
-    const float border = 0.005;
 
-    float height = n * _h + 2 * border;
-    float top = _bottom - height;
+    // The action list is authored at the lower-right screen edge. Move its
+    // right/bottom anchors toward center and enlarge its text in stereo so it
+    // stays readable after the gameplay HUD is projected into the eye view.
+    const bool stereo = GEngine->IsStereoRendering();
+    const float right = stereo ? 0.5f + (_right - 0.5f) * 0.4f : _right;
+    const float bottom = stereo ? 0.5f + (_bottom - 0.5f) * 0.3f : _bottom;
+    const float drawSize = stereo ? _size * 1.5f : _size;
+    const float rowHeight = stereo ? _h * 1.5f : _h;
+    const float border = stereo ? 0.0075f : 0.005f;
+
+    float height = n * rowHeight + 2 * border;
+    float top = bottom - height;
     float width = 0;
     for (int i = 0; i < n; i++)
     {
-        saturateMax(width, GEngine->GetTextWidth(_size, _font, array[i].text));
+        saturateMax(width, GEngine->GetTextWidth(drawSize, _font, array[i].text));
     }
     width += 2 * border;
-    float left = _right - width;
+    if (stereo)
+        width = std::max(width, 0.22f);
+    float left = right - width;
 
     DrawFrame(GLOB_SCENE->Preloaded(Corner), bgColorA, Rect2DPixel(left * w, top * h, width * w, height * h));
     top += border;
 
-    const float hA = 0.015;
+    const float hA = stereo ? 0.0225f : 0.015f;
     const float wA = 0.7 * hA;
     const float wA2 = 0.5 * wA;
     if (canUp)
     {
-        GEngine->DrawLine(Line2DPixel(CX(_right + border), CY(top + hA), CX(_right + border + wA), CY(top + hA)),
+        GEngine->DrawLine(Line2DPixel(CX(right + border), CY(top + hA), CX(right + border + wA), CY(top + hA)),
                           textColorA, textColorA);
-        GEngine->DrawLine(Line2DPixel(CX(_right + border + wA), CY(top + hA), CX(_right + border + wA2), CY(top)),
+        GEngine->DrawLine(Line2DPixel(CX(right + border + wA), CY(top + hA), CX(right + border + wA2), CY(top)),
                           textColorA, textColorA);
-        GEngine->DrawLine(Line2DPixel(CX(_right + border + wA2), CY(top), CX(_right + border), CY(top + hA)),
+        GEngine->DrawLine(Line2DPixel(CX(right + border + wA2), CY(top), CX(right + border), CY(top + hA)),
                           textColorA, textColorA);
     }
     if (canDown)
     {
-        float bottom = _bottom - border;
-        GEngine->DrawLine(Line2DPixel(CX(_right + border), CY(bottom - hA), CX(_right + border + wA), CY(bottom - hA)),
+        const float arrowBottom = bottom - border;
+        GEngine->DrawLine(Line2DPixel(CX(right + border), CY(arrowBottom - hA),
+                                      CX(right + border + wA), CY(arrowBottom - hA)),
                           textColorA, textColorA);
-        GEngine->DrawLine(Line2DPixel(CX(_right + border + wA), CY(bottom - hA), CX(_right + border + wA2), CY(bottom)),
+        GEngine->DrawLine(Line2DPixel(CX(right + border + wA), CY(arrowBottom - hA),
+                                      CX(right + border + wA2), CY(arrowBottom)),
                           textColorA, textColorA);
-        GEngine->DrawLine(Line2DPixel(CX(_right + border + wA2), CY(bottom), CX(_right + border), CY(bottom - hA)),
+        GEngine->DrawLine(Line2DPixel(CX(right + border + wA2), CY(arrowBottom),
+                                      CX(right + border), CY(arrowBottom - hA)),
                           textColorA, textColorA);
     }
 
     for (int i = 0; i < n; i++)
     {
         PackedColor color = array[i].selected ? selColorA : textColorA;
-        GEngine->DrawText(Point2DFloat(left + border, top), _size, _font, color, array[i].text);
-        top += _h;
+        GEngine->DrawText(Point2DFloat(left + border, top), drawSize, _font, color, array[i].text);
+        top += rowHeight;
         if (array[i].selected)
         {
-            float wT = GEngine->GetTextWidth(_size, _font, array[i].text);
+            float wT = GEngine->GetTextWidth(drawSize, _font, array[i].text);
             GEngine->DrawLine(Line2DPixel(CX(left + border), CY(top), CX(left + border + wT), CY(top)), color, color);
         }
     }
@@ -1600,6 +1614,7 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
         {
             alpha = (piDimEndTime - age) / (piDimEndTime - piDimStartTime);
         }
+        _unitInfo->PositionWeaponStatusForVR(GEngine && GEngine->IsStereoRendering());
         _unitInfo->DrawHUD(vehicle, alpha);
 
         _hintTop = _unitInfo->background->Y() + _unitInfo->background->H() + 0.02;

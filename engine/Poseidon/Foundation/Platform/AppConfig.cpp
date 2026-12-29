@@ -9,6 +9,7 @@
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
 #include <Poseidon/Foundation/Common/PlatformPaths.hpp>
 #include <Poseidon/Foundation/Platform/InitBridge.hpp> // For wrapper functions
+#include <Poseidon/Foundation/Platform/VersionNo.h> // OFP-VR diagnostic version
 #include <Poseidon/Network/NetworkConfig.hpp>
 #include <Poseidon/IO/Filesystem/FileOps.hpp>
 #include <filesystem>
@@ -296,8 +297,9 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
         const CliHelpMode helpMode = DetectHelpMode(normalizedArgs);
         const CliAppRole appRole = DetectAppRole(normalizedArgs);
         const bool serverRole = appRole == CliAppRole::Server;
-        const std::string versionForVersionFlag = (const char*)Poseidon::GetVersionStringForState(
-            ContainsCliArg(normalizedArgs, "--dev"), GApp != nullptr && GApp->IsDemo());
+        const std::string versionForVersionFlag = std::string((const char*)Poseidon::GetVersionStringForState(
+            ContainsCliArg(normalizedArgs, "--dev"), GApp != nullptr && GApp->IsDemo())) +
+            " (OFP-VR " OFP_VR_VERSION_TEXT ")";
 
         CLI::App app{serverRole ? "Arma: Cold War Assault - Remastered Dedicated Server"
                                 : "Arma: Cold War Assault - Remastered"};

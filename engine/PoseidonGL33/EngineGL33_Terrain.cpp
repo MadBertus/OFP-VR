@@ -636,8 +636,8 @@ void EngineGL33::DrawTerrain(const GroundSegment* segments, size_t count, const 
 
     BeginPass(PassId::Terrain);
 
-    // F12 captures include one terrain-state record per eye. These values are
-    // sampled after BeginPass rebuilt the frame constants from this eye's
+    // Paired-eye captures include one terrain-state record per eye. These
+    // values are sampled after BeginPass rebuilt the frame constants from this eye's
     // camera, so the log can distinguish a bad eye matrix from terrain-specific
     // clipping/coverage when investigating roll-dependent projection reports.
     if (_xrEyeCapturePending && _xrCurrentStereoEye >= 0 && _xrCurrentStereoEye < 2)

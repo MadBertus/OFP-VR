@@ -364,10 +364,10 @@ pub fn find_game_binary(game_dir: &Path, named: Option<&str>) -> Result<PathBuf>
         }
     }
 
-    let defaults: [&str; 2] = if cfg!(windows) {
-        ["PoseidonGame.exe", "OFPR.exe"]
+    let defaults: [&str; 3] = if cfg!(windows) {
+        ["PoseidonGame.exe", "OFP-VR.exe", "OFPR.exe"]
     } else {
-        ["PoseidonGame", "OFPR"]
+        ["PoseidonGame", "OFP-VR", "OFPR"]
     };
     for name in &defaults {
         if let Some(found) = locate(&with_ext(name)) {
@@ -524,6 +524,15 @@ mod tests {
         } else {
             "PoseidonGame"
         });
+        std::fs::write(&binary, "").unwrap();
+        let result = find_game_binary(dir.path(), None).unwrap();
+        assert_eq!(result, binary);
+    }
+
+    #[test]
+    fn find_ofp_vr_binary_when_base_game_binary_is_absent() {
+        let dir = TempDir::new().unwrap();
+        let binary = dir.path().join(if cfg!(windows) { "OFP-VR.exe" } else { "OFP-VR" });
         std::fs::write(&binary, "").unwrap();
         let result = find_game_binary(dir.path(), None).unwrap();
         assert_eq!(result, binary);

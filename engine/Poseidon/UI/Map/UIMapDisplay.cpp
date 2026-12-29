@@ -686,6 +686,25 @@ bool DisplayMap::IsShownMap() const
     return _map->IsVisible();
 }
 
+ControllerUiScene DisplayMap::GetControllerUiScene() const
+{
+    // Briefing and debriefing maps are controls inside a menu display, rather
+    // than World::HasMap(). Report the map scene only while the tracked pointer
+    // is actually over the visible map so RMB panning works without stealing
+    // ordinary menu interaction elsewhere on the page.
+    const InputSubsystem& input = InputSubsystem::Instance();
+    const XRInputSource& xr = input.GetXRInputSource();
+    if (xr.active && xr.uiPointerValid && _map && _map->IsVisible())
+    {
+        const float mouseX = 0.5f + input.GetCursorX() * 0.5f;
+        const float mouseY = 0.5f + input.GetCursorY() * 0.5f;
+        if (_map->IsInside(mouseX, mouseY))
+            return MapControllerScene();
+    }
+
+    return Display::GetControllerUiScene();
+}
+
 bool DisplayMap::IsShownCompass() const
 {
     return _compass->IsVisible();

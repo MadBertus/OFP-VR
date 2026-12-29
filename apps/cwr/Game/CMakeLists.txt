@@ -94,3 +94,16 @@ set_target_properties(PoseidonGame PROPERTIES
 
 include(${CMAKE_SOURCE_DIR}/cmake/DistCopy.cmake)
 dist_copy(PoseidonGame)
+
+# Keep the two Touch controller GLBs beside the executable in the staged
+# package. Runtime GLBs remain preferred when an OpenXR runtime supplies them.
+set(VR_CONTROLLER_MODEL_SOURCE_DIR
+    "${CMAKE_SOURCE_DIR}/engine/PoseidonGL33/VR/assets/controllers")
+set(VR_CONTROLLER_MODEL_DIST_DIR "${DIST_DIR}/BIN/VR/ControllerModels")
+add_custom_command(TARGET PoseidonGame POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${VR_CONTROLLER_MODEL_DIST_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${VR_CONTROLLER_MODEL_SOURCE_DIR}" "${VR_CONTROLLER_MODEL_DIST_DIR}"
+    COMMENT "Copying bundled OpenXR controller models to ${VR_CONTROLLER_MODEL_DIST_DIR}"
+    VERBATIM
+)

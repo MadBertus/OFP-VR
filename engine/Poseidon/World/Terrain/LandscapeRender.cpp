@@ -1650,11 +1650,47 @@ void Landscape::DrawHorizont(Scene& scene)
 
     float cameraAbove = horPos.Y() - GetSeaLevel();
     float backZ = scene.GetCamera()->ClipFar() * 0.99f;
+    const bool stereoHorizont = GEngine && GEngine->IsStereoRendering();
     float posX = backZ * scene.GetCamera()->Left() * 2.0f;
     float negX = -posX;
+    if (stereoHorizont)
+    {
+        // OpenXR eye frusta are off-center. A symmetric width based on the
+        // left tangent can leave the opposite eye edge uncovered, so use the
+        // submitted left and right extents independently in stereo.
+        negX = -backZ * scene.GetCamera()->Left();
+        posX = backZ * scene.GetCamera()->Right();
+    }
     float topY = backZ * 0.06f;
     float midY = backZ * 0.03f;
-    float botY = -cameraAbove - extendDown * backZ;
+    // The legacy skirt used camera pitch as its lower extent. Taking the
+    // maximum of pitch and eye FOV still underestimates the bottom edge when
+    // the player looks down: pitch and the eye's downward FOV add together.
+    // Compute the lowest stereo bottom-corner ray in the camera basis. This
+    // also includes vertical displacement caused by head roll. Keep the
+    // original flat-mode calculation unchanged.
+    float lowerViewExtent = extendDown;
+    if (stereoHorizont)
+    {
+        const Vector3& viewDirection = camera->Direction();
+        const Vector3& viewAside = camera->DirectionAside();
+        const Vector3& viewUp = camera->DirectionUp();
+        const float leftBottomRayY = viewDirection.Y() - camera->Left() * viewAside.Y() -
+                                     camera->Bottom() * viewUp.Y();
+        const float rightBottomRayY = viewDirection.Y() + camera->Right() * viewAside.Y() -
+                                      camera->Bottom() * viewUp.Y();
+        const float stereoBottomExtent = floatMax(0.0f, -floatMin(leftBottomRayY, rightBottomRayY)) + 0.02f;
+        lowerViewExtent = floatMax(extendDown, stereoBottomExtent);
+
+        if (GEngine->IsStereoEyeScreenshotCapturePending())
+        {
+            LOG_INFO(Graphics,
+                     "OpenXR horizon coverage: left/right/up/down=({:.5f},{:.5f},{:.5f},{:.5f}) bottomRayY=({:.5f},{:.5f}) extentsX=({:.2f},{:.2f}) lower={:.5f}",
+                     camera->Left(), camera->Right(), camera->Top(), camera->Bottom(), leftBottomRayY,
+                     rightBottomRayY, negX, posX, lowerViewExtent);
+        }
+    }
+    float botY = -cameraAbove - lowerViewExtent * backZ;
 
     // float botSize2 = Square(negX)+Square(botY)+Square(backZ);
     // float botCoef = InvSqrt(botSize2)*backZ;
@@ -1756,6 +1792,16 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     if (!CHECK_DIAG(DETransparent) || !CHECK_DIAG(DEForce))
 #endif
     {
+        // The blended horizon skirt is a no-Z-write backdrop. Render it
+        // before terrain in VR so ground and foreground geometry win the
+        // depth test across the full asymmetric eye frustum. The legacy flat
+        // render order is kept below.
+        if (GEngine->IsStereoRendering() && !ENGINE_CONFIG.noLandscape)
+        {
+            DrawHorizont(scene);
+            GEngine->EnableReorderQueues(true);
+        }
+
         GEngine->EnableReorderQueues(true);
 
         float nightEye = ((1 - scene.MainLight()->Diffuse().R()) * scene.MainLight()->NightEffect());
@@ -1793,7 +1839,8 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
                 DrawWater(bigRect, scene);
             }
 
-            DrawHorizont(scene);
+            if (!GEngine->IsStereoRendering())
+                DrawHorizont(scene);
         }
 #endif
 
@@ -1977,6 +2024,18 @@ void Landscape::DrawClouds(Scene& scene)
     // Vector3Val pos=camera.Position();
     LandBegEnd skyBegEnd;
     CalculBoundingRect(skyBegEnd, camera, SKY_Z, SKY_GRID);
+    if (GEngine && GEngine->IsStereoRendering())
+    {
+        // Cloud candidates are tiled at a much coarser scale than terrain.
+        // Include another tile around the computed eye frustum so a fast head
+        // turn cannot expose the edge of the sky layer before the next tile
+        // enters the visible set. Per-cloud clipping below still uses the
+        // expanded eye frustum and the raster projection remains unchanged.
+        --skyBegEnd.xBeg;
+        --skyBegEnd.zBeg;
+        ++skyBegEnd.xEnd;
+        ++skyBegEnd.zEnd;
+    }
 
     // precalculate variables for fast clipping
 

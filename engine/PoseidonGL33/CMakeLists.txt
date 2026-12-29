@@ -5,6 +5,7 @@ file(GLOB_RECURSE POSEIDON_GL33_SOURCES CONFIGURE_DEPENDS
 set(POSEIDON_GL33_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/EngineGL33.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GLVertexAttribLayouts.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/VR/OpenXRGL.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/SDLEventWindow.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ShaderSources.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/TextureGL33.hpp
@@ -17,6 +18,9 @@ add_library(PoseidonGL33 STATIC
 )
 
 target_link_libraries(PoseidonGL33 PUBLIC Poseidon)
+
+find_package(OpenXR CONFIG REQUIRED)
+target_link_libraries(PoseidonGL33 PUBLIC OpenXR::openxr_loader)
 
 target_compile_definitions(PoseidonGL33 PRIVATE
     $<$<CONFIG:Debug>:_DEBUG>

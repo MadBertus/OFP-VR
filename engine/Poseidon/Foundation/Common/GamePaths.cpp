@@ -71,6 +71,9 @@ ResolvedGamePaths GamePaths::Resolve(const char* codename, const char* cfgBase, 
     ResolvedGamePaths resolved;
     resolved.codename = codename;
     resolved.cfgName = std::string(cfgBase) + ".cfg";
+    resolved.gameDir = resolveDir("", oldPathsRoot && oldPathsRoot[0] != '\0'
+                                          ? oldPathsRoot
+                                          : Poseidon::FilesystemPathToUtf8(fs::current_path()));
     const std::string product = (productName && productName[0] != '\0') ? productName : cfgBase;
     resolved.oldPaths = oldPaths;
 
@@ -130,6 +133,7 @@ void GamePaths::Initialize(const char* codename, const char* cfgBase, const char
 
     m_codename = resolved.codename;
     m_cfgName = resolved.cfgName;
+    m_gameDir = resolved.gameDir;
     m_userDir = resolved.userDir;
     m_cacheDir = resolved.cacheDir;
     m_tempDir = resolved.tempDir;

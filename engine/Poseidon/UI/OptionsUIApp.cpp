@@ -132,8 +132,11 @@ RString GetAppVersion()
 
     RString renderer = GEngine ? GEngine->GetRendererName() : "No renderer";
 
-    char buf[160];
-    snprintf(buf, sizeof(buf), "%s (%s, %s)", (const char*)GetVersionString(), platform, (const char*)renderer);
+    // The base version remains the multiplayer/data compatibility version;
+    // the fork version identifies this build without changing that contract.
+    char buf[224];
+    snprintf(buf, sizeof(buf), "CWR-CE %s | OFP-VR %s (%s, %s)", (const char*)GetVersionString(),
+             OFP_VR_VERSION_TEXT, platform, (const char*)renderer);
     return buf;
 }
 

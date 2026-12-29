@@ -302,6 +302,26 @@ void EngineGL33::SelectVertexShader(VertexShaderID vs)
 void EngineGL33::UploadVSScreenConstants()
 {
     float vpScale[4] = {2.0f / _w, 2.0f / _h, 0, 0};
+    if (!_xrHeadLockedOverlay && _xrCurrentStereoEye >= 0 &&
+        _xrCurrentStereoEye < static_cast<int>(_xrHudProjectionOffset.size()))
+    {
+        const float scaleX = _xrHudProjectionScale[_xrCurrentStereoEye][0];
+        const float scaleY = _xrHudProjectionScale[_xrCurrentStereoEye][1];
+        vpScale[0] *= scaleX;
+        vpScale[1] *= scaleY;
+        // VSScreen maps the original display to [-1, 1] with a fixed -1/+1
+        // origin. When scaling it down for the distant HUD plane, compensate
+        // for that fixed origin or the HUD moves mostly outside the eye view.
+        vpScale[2] = _xrHudProjectionOffset[_xrCurrentStereoEye][0] + (1.0f - scaleX);
+        vpScale[3] = _xrHudProjectionOffset[_xrCurrentStereoEye][1] + (scaleY - 1.0f);
+    }
+    else if (_xrHeadLockedOverlay && _xrCurrentStereoEye >= 0)
+    {
+        vpScale[0] *= _xrOverlayScale;
+        vpScale[1] *= _xrOverlayScale;
+        vpScale[2] = _xrOverlayOffsetX + (1.0f - _xrOverlayScale);
+        vpScale[3] = _xrOverlayOffsetY + (_xrOverlayScale - 1.0f);
+    }
     memcpy(s_vsShadow + VSConst::SlotVpScale * 4, vpScale, 16);
     FlushVSConstants();
 }
@@ -502,6 +522,8 @@ void EngineGL33::SetTerrainHeightmap(const float* heights, int width, int height
     {
         glGenTextures(1, &_heightMapTex);
     }
+
+    _heightMapInvGrid = invGrid;
 
     GL33Bind::Tex2D(kUploadUnit - GL_TEXTURE0, _heightMapTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, width, height, 0, GL_RED, GL_FLOAT, heights);

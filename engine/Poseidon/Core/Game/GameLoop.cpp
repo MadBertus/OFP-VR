@@ -95,16 +95,31 @@ void RenderFrame(float deltaT, bool enableDraw)
     auto& renderInput = InputSubsystem::Instance();
 #endif
 
-    // PAUSE key toggles HW T&L.  All F-keys are taken (F1=help,
+    // PAUSE toggles HW T&L in flat mode. Stereo rendering uses the software
+    // transform path because legacy HW T&L does not honor per-eye OpenXR
+    // projection consistently. All F-keys are taken (F1=help,
     // F2-F11 = units / lang via DisplayMain, F12 = language cycle
     // via displayUI.hpp:1040), and modifier-prefixed keys don't pass
     // through ConsumeKeyPress; PAUSE has no other handler.
     extern bool EnableHWTLState;
     if (renderInput.ConsumeKeyPress(SDL_SCANCODE_PAUSE))
     {
-        EnableHWTLState = !EnableHWTLState;
-        GlobalShowMessage(500, "DX T&L %s", EnableHWTLState ? "On" : "Off");
-        LOG_INFO(Graphics, "DX T&L toggled to {} (PAUSE)", EnableHWTLState ? "On" : "Off");
+        if (GEngine && GEngine->IsStereoModeRequested())
+        {
+            static bool loggedStereoTnlNotice = false;
+            if (!loggedStereoTnlNotice)
+            {
+                GlobalShowMessage(1000, "DX T&L is disabled in VR");
+                LOG_INFO(Graphics, "DX T&L toggle ignored while OpenXR stereo is requested");
+                loggedStereoTnlNotice = true;
+            }
+        }
+        else
+        {
+            EnableHWTLState = !EnableHWTLState;
+            GlobalShowMessage(500, "DX T&L %s", EnableHWTLState ? "On" : "Off");
+            LOG_INFO(Graphics, "DX T&L toggled to {} (PAUSE)", EnableHWTLState ? "On" : "Off");
+        }
     }
 
     if (!enableDraw || GWorld->GetRenderingDisabled() || limitFps)
@@ -260,6 +275,10 @@ bool AppIdle()
                 ProcessJoystick();
             }
 
+            // Sample XR actions before InputSubsystem folds bound controls into
+            // the per-frame movement/fire state.
+            if (GEngine)
+                GEngine->UpdateXRInput();
             input.Update();
 
             if (input.FreelookChanged())

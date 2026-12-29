@@ -30,6 +30,15 @@ int CapturedGamepadInput()
     for (int i = 0; i < N_JOYSTICK_AXES; i++)
         if (sub.ConsumeAxisBigActive(i))
             return INPUT_DEVICE_STICK_AXIS + i;
+    for (int hand = 0; hand < 2; ++hand)
+    {
+        for (int button = 0; button < static_cast<int>(XRButton::Count); ++button)
+            if (sub.ConsumeXRButtonPress(hand, button))
+                return InputCode::XRBtn(hand, button).toLegacy();
+        for (int axis = 0; axis < static_cast<int>(XRAxis::Count); ++axis)
+            if (sub.ConsumeXRAxisBigActive(hand, axis))
+                return InputCode::XRAx(hand, axis).toLegacy();
+    }
     // Physical fallback.
     for (int i = 0; i < N_JOYSTICK_BUTTONS; i++)
         if (sub.GetStickButtonToDo(i))
@@ -42,7 +51,20 @@ int CapturedGamepadInput()
 
 int CapturedGamepadModifier(int mainCode)
 {
-    if (InputBindingDevice(mainCode) != INPUT_DEVICE_STICK_AXIS)
+    const int device = InputBindingDevice(mainCode);
+    if (device == static_cast<int>(InputDevice::XRAxis))
+    {
+        auto& sub = InputSubsystem::Instance();
+        for (int hand = 0; hand < 2; ++hand)
+            for (int button = 0; button < static_cast<int>(XRButton::Count); ++button)
+            {
+                const int packed = InputCode::XRBtn(hand, button).toLegacy();
+                if (packed != mainCode && sub.IsXRButtonDown(hand, button))
+                    return packed;
+            }
+        return -1;
+    }
+    if (device != INPUT_DEVICE_STICK_AXIS)
         return -1;
 
     auto& sub = InputSubsystem::Instance();

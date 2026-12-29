@@ -207,6 +207,18 @@ class World
 	// site, so there are no IsViewerMode() gates scattered around.
 	SRef<::Poseidon::ICursorOverlay> _cursorOverlay;
 	Scene _scene;
+	// Snapshot the camera transform before per-eye OpenXR poses are composed.
+	// Controller input is relative to the XR activation origin, so tracked hand
+	// targets must use this shared base in both eye passes.
+	Matrix4 _stereoBaseCameraTransform;
+	bool _stereoBaseCameraTransformValid = false;
+	// Smooth VR crouch is a virtual camera height above the terrain. It starts
+	// from the current first-person camera height each time VR/on-foot control
+	// becomes active, then the right stick adjusts it continuously.
+	float _vrHeadHeightMeters = 1.6f;
+	bool _vrHeadHeightInitialized = false;
+	float _vrTransitionRemaining = 0.0f;
+	bool _vrSnapTransitionArmed = true;
 	SRef<AbstractOptionsUI> _map;
 	SRef<SensorList> _sensorList;
 	Ref<CameraEffect> _cameraEffect;
@@ -350,6 +362,7 @@ class World
 	virtual ~World();
 
 	void SetActiveChannels();
+	void TriggerVRTransition();
 
 	private: // no copy possible
 	World(); // no default constructor
@@ -653,6 +666,10 @@ class World
 
 	CameraType GetCameraType() const {return _camType;}
 	CameraType GetCameraTypeWanted() const {return _camTypeMain;}
+	const Matrix4& GetStereoBaseCameraTransform() const
+	{
+		return _stereoBaseCameraTransformValid ? _stereoBaseCameraTransform : _scene.GetCamera()->Transform();
+	}
 	
 	Scene *GetScene() {return &_scene;}
 	Engine *GetEngine() const {return _engine;}

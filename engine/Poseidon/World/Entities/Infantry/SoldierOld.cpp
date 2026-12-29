@@ -785,6 +785,7 @@ const AnimationRTWeight& Man::GetProxyWeights(int level, const ProxyObject& prox
 
 void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
 {
+    const ManType* type = Type();
     const AnimationRTWeight& wg = GetSelWeights(level, selection);
     AnimateMatrix(mat, wg);
     int matIndex = wg[0].GetSel();
@@ -825,6 +826,35 @@ void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
         }
 
         BlendMatrix(mat, _headTrans, headFactor);
+    }
+
+    // Weapon proxies are rebuilt from their RTM selection after the body
+    // vertex matrices have been applied. Carry the right hand's VR delta
+    // into that independent proxy transform so weapon and aim points use
+    // the same tracked pose as pruka. The roura proxy is adjusted only while
+    // a secondary-slot weapon is selected, leaving a stowed launcher in place.
+    bool secondaryWeaponSelected = false;
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const WeaponType* selectedWeapon = GetMagazineSlot(_currentWeapon)._weapon;
+        secondaryWeaponSelected = selectedWeapon &&
+                                  (selectedWeapon->_weaponType & MaskSlotSecondary) &&
+                                  !(selectedWeapon->_weaponType & MaskSlotPrimary);
+    }
+    const Matrix4* vrHandDelta = nullptr;
+    if (level >= 0 && level < MAX_LOD_LEVELS && _vrRightHandPoseValid[level])
+    {
+        vrHandDelta = &_vrRightHandDelta[level];
+    }
+    else if (_vrRightHandPoseValidLatest)
+    {
+        vrHandDelta = &_vrRightHandDeltaLatest;
+    }
+    if (vrHandDelta &&
+        (matIndex == type->_gunMatIndex || matIndex == type->_rightHandMatIndex ||
+         (secondaryWeaponSelected && matIndex == type->_rpgMatIndex)))
+    {
+        mat = *vrHandDelta * mat;
     }
 }
 

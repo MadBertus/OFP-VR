@@ -385,6 +385,10 @@ bool ConfigurationSystem::InitializeGameConfiguration(const char* language)
     if (IsMenuOverriddenByMod())
         MergeBaseResourceExtra();
 
+    // Load the user-editable VR UI overlay only after the base remaster UI
+    // resources have been restored, so its scroll-list base class is present.
+    MergeVRSettingsResource();
+
     // Load user configuration (difficulty, UI preferences)
     m_userConfig->LoadFromFile(::Poseidon::GetUserParams().Data());
 

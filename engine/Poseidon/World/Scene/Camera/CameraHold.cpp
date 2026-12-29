@@ -171,16 +171,15 @@ void CameraVehicle::DrawCameraCockpit()
             Matrix4Val camInvTransform = camera.GetInvTransform();
 
             Point3 pos = camInvTransform.FastTransform(lockPos);
-            if (pos.Z() >= 0)
+            if (pos.Z() > 0)
             {
-                float invZ = 1.0f / pos.Z();
-                float cx = pos.X() * invZ * camera.InvLeft();
-                float cy = -pos.Y() * invZ * camera.InvTop();
+                float cx = 0.0f, cy = 0.0f;
+                camera.ProjectToScreen(pos, cx, cy);
 
                 float wScreen = toInt(w * 0.05f);
                 float hScreen = toInt(h * (0.05f * 4 / 3));
-                float xScreen = w * cx * 0.5f + w * 0.5f - wScreen * 0.5f;
-                float yScreen = h * cy * 0.5f + h * 0.5f - hScreen * 0.5f;
+                float xScreen = w * cx - wScreen * 0.5f;
+                float yScreen = h * cy - hScreen * 0.5f;
                 Texture* texture = GScene->Preloaded(CursorTarget);
                 MipInfo mip = GLOB_ENGINE->TextBank()->UseMipmap(texture, 0, 0);
                 GLOB_ENGINE->Draw2D(mip, PackedBlack, Rect2DAbs(xScreen + 1, yScreen + 1, wScreen, hScreen));

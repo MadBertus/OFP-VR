@@ -1,5 +1,6 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Network/NetworkCustomAssets.hpp>
 #include <limits.h>
@@ -19,6 +20,7 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 #include <Random/randomGen.hpp>
+#include <algorithm>
 
 namespace Poseidon
 {
@@ -90,6 +92,16 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
 
     ActionMap* map = Type()->GetActionMap(_primaryMove.id);
     float turnSpeed = map ? map->GetTurnSpeed() : 0;
+    const XRInputSource& xrInput = InputSubsystem::Instance().GetXRInputSource();
+    const bool localXRPlayer = xrInput.active && GWorld && GWorld->CameraOn() == this;
+    if (localXRPlayer)
+    {
+        // Movement animation maps can report zero turn speed for teleport or
+        // stationary transitions. XR turning is configured independently of
+        // locomotion and must remain available in either movement mode.
+        const float configuredSmoothTurn = USER_CONFIG.vrSmoothTurnSpeedDegreesPerSecond * (H_PI / 180.0f);
+        turnSpeed = std::max(turnSpeed, USER_CONFIG.vrTurnMode == 1 ? 32.0f : configuredSmoothTurn);
+    }
     saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
 
     if (fabs(turn) > 1e-3)
@@ -845,6 +857,28 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
             _impulseTorque = VZero;
         }
 
+        if (_vrGrabTargetActive && IsLocal())
+        {
+            const Vector3 contactOffset = PositionModelToWorld(_vrGrabContactLocal) - Position();
+            Frame grabbedTrans = moveTrans;
+            grabbedTrans.SetPosition(_vrGrabTargetWorld - contactOffset);
+            CollisionBuffer grabCollision;
+            GLandscape->ObjectCollision(grabCollision, this, grabbedTrans, false);
+            bool blocked = false;
+            for (int i = 0; i < grabCollision.Size(); ++i)
+                if (grabCollision[i].object && !grabCollision[i].object->IsPassable())
+                {
+                    blocked = true;
+                    break;
+                }
+            if (!blocked)
+            {
+                moveTrans = grabbedTrans;
+                _speed = VZero;
+                _impulseForce = VZero;
+                _acceleration = VZero;
+            }
+        }
         Move(moveTrans);
         DirectionWorldToModel(_modelSpeed, _speed);
 

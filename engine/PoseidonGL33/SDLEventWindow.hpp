@@ -30,6 +30,9 @@ class SDLEventWindow
     bool _mouseGrab = true;
     bool _altEnterConsumed = false;
     bool _fullscreenTransitioning = false; // blocks phantom Alt+Enter during transition
+    bool _vrCaptureKeyConsumed = false;
+    Uint64 _lastStereoToggleAttemptTicks = 0;
+    bool _hasStereoToggleAttempt = false;
 
   public:
     // Attach to an existing SDL window (does not take ownership).
@@ -77,6 +80,65 @@ class SDLEventWindow
             // ImGui needs every event so it can update its input state.
             // Forwarding is harmless when the overlay is hidden.
             Poseidon::Dev::DebugOverlay::ProcessEvent(event);
+
+            // Scroll Lock owns the flat/VR display toggle and must never leak
+            // into game bindings (including when the debug overlay has focus).
+            if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
+                event.key.scancode == SDL_SCANCODE_SCROLLLOCK)
+            {
+                if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && ::Poseidon::GEngine)
+                {
+                    constexpr Uint64 cooldownMs = 8000;
+                    const Uint64 now = SDL_GetTicks();
+                    if (_hasStereoToggleAttempt && now - _lastStereoToggleAttemptTicks < cooldownMs)
+                    {
+                        const Uint64 remainingMs = cooldownMs - (now - _lastStereoToggleAttemptTicks);
+                        LOG_INFO(Graphics, "OpenXR: Scroll Lock ignored during cooldown ({} ms remaining)", remainingMs);
+                    }
+                    else
+                    {
+                        LOG_INFO(Graphics, "OpenXR: Scroll Lock key-down received; requesting flat/VR toggle");
+                        // Cool down on the physical key press even if the
+                        // runtime rejects initialization; otherwise a held or
+                        // repeatedly tapped key can recreate the failing XR
+                        // instance continuously.
+                        _lastStereoToggleAttemptTicks = now;
+                        _hasStereoToggleAttempt = true;
+                        const bool accepted = ::Poseidon::GEngine->ToggleStereoMode();
+                        if (accepted)
+                        {
+                            LOG_INFO(Graphics, "OpenXR: toggle request accepted; 8-second cooldown started");
+                        }
+                        else
+                        {
+                            LOG_WARN(Graphics,
+                                     "OpenXR: toggle request failed; 8-second retry cooldown started; check the runtime initialization messages");
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // F12 queues a fresh left/right eye pair while VR is active. Keep
+            // the key's matching release out of game input after consuming the
+            // press; in flat mode F12 retains its existing game binding.
+            if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
+                event.key.scancode == SDL_SCANCODE_F12)
+            {
+                if (event.type == SDL_EVENT_KEY_DOWN && _vrCaptureKeyConsumed)
+                    continue;
+                if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && ::Poseidon::GEngine &&
+                    ::Poseidon::GEngine->QueueStereoEyeScreenshotCapture())
+                {
+                    _vrCaptureKeyConsumed = true;
+                    continue;
+                }
+                if (event.type == SDL_EVENT_KEY_UP && _vrCaptureKeyConsumed)
+                {
+                    _vrCaptureKeyConsumed = false;
+                    continue;
+                }
+            }
 
             // When the ImGui panel is focused over a slider / text input,
             // swallow the matching SDL events so they don't ALSO move the

@@ -4,11 +4,13 @@
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Material.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
+#include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <stdint.h>
 #include <string.h>
 #include <string>
@@ -20,6 +22,7 @@
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <stb_image.h>
 
 using namespace Poseidon;
 namespace Poseidon
@@ -34,6 +37,32 @@ namespace Model
 {
 namespace ShapeAdapter
 {
+
+static Texture* loadEmbeddedTexture(const EmbeddedImage& image)
+{
+    if (image.data.empty() || image.data.size() > static_cast<size_t>(INT_MAX) || !GLOB_ENGINE ||
+        !GLOB_ENGINE->TextBank())
+        return nullptr;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* decoded = stbi_load_from_memory(image.data.data(), static_cast<int>(image.data.size()),
+                                             &width, &height, &channels, 4);
+    if (!decoded || width <= 0 || height <= 0 ||
+        static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4 > UINT32_MAX)
+    {
+        if (decoded)
+            stbi_image_free(decoded);
+        return nullptr;
+    }
+
+    const uint32_t byteCount = static_cast<uint32_t>(static_cast<uint64_t>(width) *
+                                                     static_cast<uint64_t>(height) * 4);
+    Texture* texture = GLOB_ENGINE->TextBank()->CreateDynamic(width, height, decoded, byteCount, true);
+    stbi_image_free(decoded);
+    return texture;
+}
 
 ProxyModelName normalizeProxyModelName(const std::string& selectionName)
 {
@@ -218,12 +247,22 @@ LODShapeWithShadow* convertToLODShape(const Poseidon::Model::Model& model, bool 
             else
             {
                 std::string texPath = mat.texturePath;
-                for (char& c : texPath)
+                if (model.sourceFormat != "glTF")
                 {
-                    if (c >= 'A' && c <= 'Z')
-                        c = c - 'A' + 'a';
+                    for (char& c : texPath)
+                    {
+                        if (c >= 'A' && c <= 'Z')
+                            c = c - 'A' + 'a';
+                    }
                 }
                 Ref<Texture> texture = GlobLoadTexture(texPath.c_str());
+                shape->_lods[i]->_textures[static_cast<int>(matIdx)] = texture;
+                materialIndexToTexture[matIdx] = texture;
+            }
+            if (mat.texturePath.empty() && mat.baseColorImage >= 0 &&
+                static_cast<size_t>(mat.baseColorImage) < model.embeddedImages.size())
+            {
+                Texture* texture = loadEmbeddedTexture(model.embeddedImages[static_cast<size_t>(mat.baseColorImage)]);
                 shape->_lods[i]->_textures[static_cast<int>(matIdx)] = texture;
                 materialIndexToTexture[matIdx] = texture;
             }

@@ -1,8 +1,13 @@
-# Arma: Cold War Assault - Remastered - Community Edition
+# OFP-VR
 
-_based on https://github.com/bohemiainteractive/CWR_
+OFP-VR is an OpenXR-focused game fork based on the CWR-CE 3.05 engine and data
+compatibility version. The OFP-VR release sequence starts at **0.100 Alpha**;
+the main menu shows both versions so the base and fork revisions stay clear.
 
-This community repository continues the official engine and game source code (codename *Poseidon*) behind *Arma: Cold War Assault* — the game first released in 2001 as *Operation Flashpoint: Cold War Crisis*. That release launched Bohemia Interactive and began the technology lineage that later grew into Real Virtuality, Arma, and Enfusion. The code has been modernized to C++20, built with CMake and Clang, with cross-platform support for Windows x64, macOS arm64/x64 and Linux arm64/x64/ppc64le.
+This source tree carries the CWR-CE engine and game source code (codename *Poseidon*) with the recent OpenXR VR work. The upstream code has been modernized to C++20, built with CMake and Clang, with build configurations for Windows x64, macOS arm64/x64 and Linux arm64/x64/ppc64le. The runtime still depends on a working OpenXR loader and headset runtime on the host platform.
+The inherited OpenXR OpenGL binding currently uses Win32 APIs directly, so
+Linux and macOS VR builds are not established yet; see
+[`OFP-VR-ISSUES.txt`](OFP-VR-ISSUES.txt).
 Bohemia Interactive released it to the community that has kept this game alive for more than two decades — to study it, build on it, fix it, and create from it. Three things are worth keeping separate:
 
 **Source code (this repository)**
@@ -29,7 +34,9 @@ There are installation/build guides for [Linux](docs/build/linux.md) and
 
 ### Development Builds
 
-The quickest way to get the game or server executables is to download the CI builds: <https://ofpisnotdead-com.github.io/CWR-CE-builds/>
+Build OFP-VR from this source tree. CWR-CE development builds are useful as a
+base-engine reference, but they do not contain the OFP-VR changes or fork
+version.
 
 ### Build Requirements
 
@@ -89,6 +96,7 @@ or the [Steam demo folder](https://store.steampowered.com/app/4819000/Arma_Cold_
 - [Credits](CREDITS.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Vendored dependencies](thirdparty/README.md)
+- [VR implementation notes](docs/vr-architecture.md)
 
 ## License
 

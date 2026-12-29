@@ -226,6 +226,34 @@ void ProcessMouse_SDL(DWORD timeDelta)
         return;
     }
 
+    // In VR, the currently active controller's aim pose intersects the
+    // head-locked HUD plane. Feed that position through the normal UI cursor.
+    const XRInputSource& xr = InputSubsystem::Instance().GetXRInputSource();
+    if (xr.rightMenuEscapePressed)
+    {
+        const DWORD now = GlobalTickCount();
+        SDLInput_BufferKeyEvent(SDL_SCANCODE_ESCAPE, true, now);
+        SDLInput_BufferKeyEvent(SDL_SCANCODE_ESCAPE, false, now + 1);
+    }
+    const ControllerUiScene controllerScene = GWorld->GetControllerUiScene();
+    const bool pointerScene = xr.active && xr.uiPointerValid && controllerScene.kind != ControllerSceneKind::None &&
+                              controllerScene.kind != ControllerSceneKind::Gameplay &&
+                              controllerScene.kind != ControllerSceneKind::Viewer;
+    static bool sXRPointerPrimaryDown = false;
+    if (pointerScene)
+    {
+        GInput.cursor.cursorX = fmaxf(-1.0f, fminf(1.0f, xr.uiPointerX));
+        GInput.cursor.cursorY = fmaxf(-1.0f, fminf(1.0f, xr.uiPointerY));
+        GInput.mouse.cursorLastActive = Glob.uiTime;
+    }
+    const bool xrPrimaryDown = pointerScene && xr.hands[static_cast<size_t>(xr.uiActiveHand)]
+                                                   .buttons[static_cast<size_t>(XRButton::Select)];
+    if (xrPrimaryDown != sXRPointerPrimaryDown)
+    {
+        GInput.mouse.BufferButton(0, xrPrimaryDown);
+        sXRPointerPrimaryDown = xrPrimaryDown;
+    }
+
     // Compute cursor clamp from aspect settings
     MouseState::CursorClamp clamp;
     const MouseState::CursorClamp* clampPtr = nullptr;
@@ -318,8 +346,6 @@ struct SDLRumble
 
     void Update(SDL_Gamepad* g)
     {
-        if (!g)
-            return;
         float weaponMag = 0;
         uint32_t now = SDL_GetTicks();
         if (now < weaponEnd)
@@ -341,7 +367,10 @@ struct SDLRumble
             right = 0.10f;
         left = fminf(left, 1.0f);
         right = fminf(right, 1.0f);
-        SDL_RumbleGamepad(g, (uint16_t)(left * 65535.f), (uint16_t)(right * 65535.f), 50);
+        if (GEngine)
+            GEngine->SetXRHaptics(left, right, 0.05f);
+        if (g)
+            SDL_RumbleGamepad(g, (uint16_t)(left * 65535.f), (uint16_t)(right * 65535.f), 50);
     }
 };
 static SDLRumble sRumble;

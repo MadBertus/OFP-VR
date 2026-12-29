@@ -11,7 +11,11 @@
 #include <unistd.h>
 #endif
 #include <initializer_list>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <Poseidon/Foundation/Framework/Log.hpp>
+#include <Poseidon/Foundation/Common/GamePaths.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 #ifdef _WIN32
@@ -88,6 +92,119 @@ static bool s_menuOverriddenByMod = false;
 // A mod's bin/config replaced the base master config; read to restore the base config-extra
 // (CfgLanguages) it shadowed.
 static bool s_configOverriddenByMod = false;
+
+static bool EnsureAndMergeVRSettingsResource()
+{
+    std::filesystem::path gameDir(GamePaths::Instance().GameDir());
+    std::filesystem::path binDir = gameDir / "BIN";
+    std::error_code ec;
+    if (!std::filesystem::exists(binDir, ec))
+        binDir = gameDir / "bin";
+    const std::filesystem::path resourcePath = binDir / "vr-settings.hpp";
+
+    if (!std::filesystem::exists(resourcePath, ec))
+    {
+        std::ofstream resource(resourcePath, std::ios::binary);
+        if (!resource)
+        {
+            LOG_WARN(Config, "VR settings UI: could not create {}", resourcePath.string());
+            return false;
+        }
+        resource << R"VRRESOURCE(
+// Created by CWR-CE when the VR settings UI is first initialized.
+// This text resource is merged over Resource.bin at startup; edit this file
+// to customize the added VR controls without changing the original binary.
+class RscDisplayInterrupt
+{
+    controls[]={"Background1","Background2","Background3","Title","ButtonOptions","ButtonLoad","ButtonSave","ButtonVRSettings","ButtonRetry","ButtonAbort","ButtonContinue"};
+    class ButtonVRSettings: RscActiveMenu
+    {
+        idc=107;
+        x=0.375000;
+        y=0.900000;
+        w=0.150000;
+        h=0.050000;
+        text="VR settings";
+    };
+};
+
+class RscOptionsPageVRSettings: RscOptionsPageScrollList {};
+)VRRESOURCE";
+        resource.flush();
+        if (!resource)
+        {
+            LOG_WARN(Config, "VR settings UI: failed while writing {}", resourcePath.string());
+            return false;
+        }
+        LOG_INFO(Config, "VR settings UI: created {}", resourcePath.string());
+    }
+
+    std::ifstream existing(resourcePath, std::ios::binary);
+    const std::string contents((std::istreambuf_iterator<char>(existing)), std::istreambuf_iterator<char>());
+    const bool addPauseButton = contents.find("class ButtonVRSettings") == std::string::npos;
+    const bool addSettingsPage = contents.find("class RscOptionsPageVRSettings") == std::string::npos;
+    if (addPauseButton || addSettingsPage)
+    {
+        std::ofstream resource(resourcePath, std::ios::binary | std::ios::app);
+        if (!resource)
+        {
+            LOG_WARN(Config, "VR settings UI: could not update {}", resourcePath.string());
+            return false;
+        }
+        if (addPauseButton)
+        {
+            resource << R"VRBUTTON(
+// Added by CWR-CE because the VR pause button was missing.
+class RscDisplayInterrupt
+{
+    controls[]={"Background1","Background2","Background3","Title","ButtonOptions","ButtonLoad","ButtonSave","ButtonVRSettings","ButtonRetry","ButtonAbort","ButtonContinue"};
+    class ButtonVRSettings: RscActiveMenu
+    {
+        idc=107;
+        x=0.375000;
+        y=0.900000;
+        w=0.150000;
+        h=0.050000;
+        text="VR settings";
+    };
+};
+)VRBUTTON";
+        }
+        if (addSettingsPage)
+            resource << "\n// Added by CWR-CE because the VR settings page resource was missing.\n"
+                        "class RscOptionsPageVRSettings: RscOptionsPageScrollList {};\n";
+        resource.flush();
+        if (!resource)
+        {
+            LOG_WARN(Config, "VR settings UI: failed while updating {}", resourcePath.string());
+            return false;
+        }
+        LOG_INFO(Config, "VR settings UI: restored missing resource entries in {}", resourcePath.string());
+    }
+
+    RString fullPath;
+    RString resolvedName;
+    const RString binDirString(binDir.string().c_str());
+    if (!ResolveFileInDir(binDirString, "vr-settings.hpp", fullPath, resolvedName))
+        return false;
+
+    ParamFile extra;
+    extra.SetBase(&Res);
+    if (!ParseTextFileFromResolvedPath(extra, fullPath, resolvedName))
+    {
+        LOG_WARN(Config, "VR settings UI: could not parse {}", (const char*)fullPath);
+        return false;
+    }
+    Res.Update(extra);
+    Res.SetFile(&Res);
+    LOG_INFO(Config, "VR settings UI resource merged from {}", (const char*)fullPath);
+    return true;
+}
+
+void MergeVRSettingsResource()
+{
+    EnsureAndMergeVRSettingsResource();
+}
 
 bool IsMenuOverriddenByMod()
 {

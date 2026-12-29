@@ -37,6 +37,7 @@ struct ResolvedGamePaths
 {
 	std::string codename;
 	std::string cfgName;
+    std::string gameDir;
 	std::string userDir;
 	std::string cacheDir;
 	std::string tempDir;
@@ -83,6 +84,10 @@ public:
 	/// Config filename (e.g. "ColdWarAssault.cfg").
 	const std::string& CfgName() const { return m_cfgName; }
 
+	/// Directory containing the game executable and BIN/ content, independent of
+	/// whether profile data uses legacy or platform user paths.
+	const std::string& GameDir() const { return m_gameDir; }
+
 	/// User data directory for profiles, saves, config.
 	const std::string& UserDir() const { return m_userDir; }
 
@@ -123,6 +128,7 @@ private:
 
 	std::string m_codename;
 	std::string m_cfgName;
+	std::string m_gameDir;
 	std::string m_userDir;
 	std::string m_cacheDir;
 	std::string m_tempDir;

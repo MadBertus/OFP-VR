@@ -219,7 +219,9 @@ void EngineGL33::FinishDraw()
 
 void EngineGL33::NextFrame()
 {
-    BackToFront();
+    if (!_xrStereoFramePresented)
+        BackToFront();
+    _xrStereoFramePresented = false;
     base::NextFrame();
 }
 
@@ -508,6 +510,7 @@ bool EngineGL33::Reset()
 
 void EngineGL33::ResetForRemount()
 {
+    ResetVRControllerModels();
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
     // A mod re-mount only changes *content*, not GL infrastructure. Flush any
@@ -1075,6 +1078,7 @@ void EngineGL33::InitGL()
 void EngineGL33::ShutdownGL()
 {
     LOG_INFO(Graphics, "GL33: ShutdownGL");
+    ResetVRControllerModels();
     _fonts.Clear();
     ReleaseDecalArrays();
     if (_textBank)

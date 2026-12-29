@@ -1025,6 +1025,9 @@ protected:
 
 	Vector3 GetUnitGetInPos(AIUnit *unit);
 	Vector3 GetUnitGetOutPos(AIUnit *unit);
+	// Closest available named role point in world space, used by VR hand
+	// proximity interaction selection.
+	Vector3 GetGetInActionPoint(UIActionType type, Person *person, Vector3Par position) const;
 
 	AIGroup *GetGroupAssigned();
 	AIUnit *GetDriverAssigned();

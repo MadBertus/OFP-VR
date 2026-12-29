@@ -25,6 +25,9 @@ bool ParseStringtable(RStringB dir, void* context);
 bool ParseConfig(RStringB dir, void* context);
 bool ParseRemaster(RStringB dir, void* context);
 bool ParseResource(RStringB dir, void* context);
+/// Create and merge the generated game-folder VR settings resource after all
+/// base resource additions have been restored.
+void MergeVRSettingsResource();
 
 /// True when a mod's bin/resource replaced the base menu resource (it won the
 /// ParseResource enumeration). The main menu reads this to keep + hijack the

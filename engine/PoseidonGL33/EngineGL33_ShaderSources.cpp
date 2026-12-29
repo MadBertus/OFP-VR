@@ -315,8 +315,8 @@ layout(location = 5) in vec2 aUV1;
 
 void main() {
     float w = 1.0 / aRhw;
-    gl_Position.x = (aPos.x * vpScale.x - 1.0) * w;
-    gl_Position.y = (1.0 - aPos.y * vpScale.y) * w;
+    gl_Position.x = (aPos.x * vpScale.x - 1.0 + vpScale.z) * w;
+    gl_Position.y = (1.0 - aPos.y * vpScale.y + vpScale.w) * w;
     gl_Position.z = aPos.z * w;
     gl_Position.w = w;
     vColor = aColor;

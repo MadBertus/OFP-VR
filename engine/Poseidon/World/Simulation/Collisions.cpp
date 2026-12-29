@@ -195,7 +195,9 @@ void Landscape::ObjectCollision(CollisionBuffer& retVal, Object* with, const Fra
                     continue;
                 }
                 // ObjectCollision(retVal,obj,with,withPos,prec);
-                obj->Intersect(retVal, with);
+                FrameBase candidatePos;
+                candidatePos.SetTransform(withPos);
+                obj->Intersect(retVal, with, *obj, candidatePos);
             }
         }
     }

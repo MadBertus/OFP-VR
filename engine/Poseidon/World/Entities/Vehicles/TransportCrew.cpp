@@ -1414,6 +1414,23 @@ Vector3 Transport::GetCoDriverGetInPos(Person* person, Vector3Par pos) const
     return bestPos;
 }
 
+Vector3 Transport::GetGetInActionPoint(UIActionType type, Person* person, Vector3Par position) const
+{
+    switch (type)
+    {
+    case ATGetInDriver:
+        return GetDriverGetInPos(person, position);
+    case ATGetInCommander:
+        return GetCommanderGetInPos(person, position);
+    case ATGetInGunner:
+        return GetGunnerGetInPos(person, position);
+    case ATGetInCargo:
+        return GetCargoGetInPos(person, position);
+    default:
+        return Position();
+    }
+}
+
 Vector3 Transport::GetDriverGetOutPos(Person* person) const
 {
     Vector3Val pos = person->WorldPosition();

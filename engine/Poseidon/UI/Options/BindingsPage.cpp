@@ -6,6 +6,7 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Input/InputBinding.hpp>
 #include <Poseidon/Input/InputContext.hpp>
+#include <Poseidon/Input/InputDeviceConstants.hpp>
 #include <Poseidon/Input/InputProfile.hpp>
 #include <Poseidon/Input/UserActionDesc.hpp>
 #include <Poseidon/Input/KeyInput.hpp>
@@ -417,13 +418,49 @@ std::string FormatBinding(int code, int modifier)
 {
     if (code <= 0) // code 0 is the empty-slot placeholder
         return "";
+    auto label = [](int packed)
+    {
+        const int device = InputBindingDevice(packed);
+        if (device != static_cast<int>(InputDevice::XRButton) && device != static_cast<int>(InputDevice::XRAxis))
+            return std::string((const char*)GetKeyName(packed));
+
+        const int value = InputBindingValue(packed);
+        const int hand = (value >> 8) & 0xff;
+        const int control = value & 0xff;
+        const char* side = hand == 0 ? "Left" : hand == 1 ? "Right" : "Unknown";
+        if (device == static_cast<int>(InputDevice::XRButton))
+        {
+            const char* button = "Button";
+            switch (control)
+            {
+                case static_cast<int>(XRButton::Select): button = "Trigger"; break;
+                case static_cast<int>(XRButton::Menu): button = "Menu"; break;
+                case static_cast<int>(XRButton::Primary): button = "Primary"; break;
+                case static_cast<int>(XRButton::Secondary): button = "Secondary"; break;
+                case static_cast<int>(XRButton::ThumbstickClick): button = "Stick Click"; break;
+                default: break;
+            }
+            return std::string("XR ") + side + " " + button;
+        }
+
+        const char* axis = "Axis";
+        switch (control)
+        {
+            case static_cast<int>(XRAxis::Trigger): axis = "Trigger Axis"; break;
+            case static_cast<int>(XRAxis::Squeeze): axis = "Grip Axis"; break;
+            case static_cast<int>(XRAxis::ThumbstickX): axis = "Stick X"; break;
+            case static_cast<int>(XRAxis::ThumbstickY): axis = "Stick Y"; break;
+            default: break;
+        }
+        return std::string("XR ") + side + " " + axis;
+    };
     std::string out;
     if (modifier >= 0)
     {
-        out += (const char*)GetKeyName(modifier);
+        out += label(modifier);
         out += "+";
     }
-    out += (const char*)GetKeyName(code);
+    out += label(code);
     return out;
 }
 } // namespace

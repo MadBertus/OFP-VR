@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Model/ModelFlags.hpp>
 #include <cstdint>
+#include <array>
 #include <vector>
 #include <string>
 #include <map>
@@ -114,15 +115,30 @@ struct Quad {
 struct Material {
     std::string name;
     std::string texturePath;
+    // PBR values are retained for renderers that support glTF materials.
+    std::array<float, 4> baseColorFactor{{1.0f, 1.0f, 1.0f, 1.0f}};
     float metallic = 0.0f;
     float roughness = 1.0f;
     float emissive = 0.0f;
+    float alphaCutoff = 0.5f;
+    int32_t baseColorImage = -1; // index into Model::embeddedImages, if embedded
+    bool doubleSided = false;
+    std::string alphaMode = "OPAQUE";
     FaceFlags flags = FaceFlags::None;
 
     Material() = default;
     explicit Material(const std::string& name) : name(name) {}
     Material(const std::string& name, const std::string& texture)
         : name(name), texturePath(texture) {}
+};
+
+// Encoded image data retained from GLB/data-URI assets. The legacy texture bank
+// consumes file paths; newer renderers can upload these bytes without extracting
+// temporary files into the game directory.
+struct EmbeddedImage {
+    std::string name;
+    std::string mimeType;
+    std::vector<uint8_t> data;
 };
 
 struct NamedSelection {
@@ -235,6 +251,7 @@ struct LODLevel {
 struct Model {
     // LOD levels sorted by resolution, highest detail first
     std::vector<LODLevel> lodLevels;
+    std::vector<EmbeddedImage> embeddedImages;
 
     std::map<std::string, std::string> metadata;
 

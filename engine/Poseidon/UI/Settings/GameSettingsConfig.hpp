@@ -17,6 +17,7 @@ class GameSettingsConfig
     std::string textLanguage;
     std::string voiceLanguage;
     std::string activeProfile;
+    std::string aimingEye = "right";
     bool blood = true;
     float preferredViewDistance = 900.0f;
     bool respectMissionViewDistance = true;
@@ -44,6 +45,7 @@ void SetSelectedVoiceLanguage(const std::string& language);
 float GetSelectedPreferredViewDistance();
 void SetSelectedPreferredViewDistance(float distance);
 bool GetRespectMissionViewDistance();
+const std::string& GetAimingEye();
 void SetRespectMissionViewDistance(bool enabled);
 float ClampPreferredViewDistance(float distance);
 float ResolveEffectiveViewDistance(float preferredViewDistance, bool respectMissionViewDistance,

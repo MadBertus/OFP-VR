@@ -848,7 +848,8 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
     }
 
     // calculate distance
-    float dist2 = _camera->Position().Distance2Inline(pos);
+    const Vector3& lodReferencePosition = _stereoLodReferenceValid ? _stereoLodReferencePosition : _camera->Position();
+    float dist2 = lodReferencePosition.Distance2Inline(pos);
 
 #if DENSITY_LOD
     // if object is too far, we ignore its shadow
@@ -857,7 +858,9 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
 
     // if object is smaller than 1 pixel, do not draw it
     // it would cause aliasing artifacts
-    float areaK = _camera->InvLeft() * _camera->InvTop() * GEngine->Width() * GEngine->Height();
+    const float invLeft = _stereoLodReferenceValid ? 1.0f / _stereoLodReferenceScale : _camera->InvLeft();
+    const float invTop = _stereoLodReferenceValid ? 1.0f / _stereoLodReferenceTopScale : _camera->InvTop();
+    float areaK = invLeft * invTop * GEngine->Width() * GEngine->Height();
     if (Square(radius * 2) * areaK < dist2)
     {
         return;
@@ -881,6 +884,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
         sObj->object = obj;
         sObj->shape = shape;
         sObj->radius = radius;
+        sObj->stereoFrameLodValid = false;
         obj->SetInList(sObj); // this object is in list
     }
 

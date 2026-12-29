@@ -62,7 +62,15 @@ ContextList ContextsForCategory(ControlsCategory cat)
 
 bool IsGamepadCode(int packedCode)
 {
-    return packedCode >= INPUT_DEVICE_STICK;
+    const int device = InputBindingDevice(packedCode);
+    return device == INPUT_DEVICE_STICK || device == INPUT_DEVICE_STICK_AXIS || device == INPUT_DEVICE_STICK_POV;
+}
+
+bool IsControllerCode(int packedCode)
+{
+    const int device = InputBindingDevice(packedCode);
+    return IsGamepadCode(packedCode) || device == static_cast<int>(InputDevice::XRButton) ||
+           device == static_cast<int>(InputDevice::XRAxis);
 }
 
 bool IsFreelookDirection(UserAction action)
@@ -86,6 +94,19 @@ void ReplaceGamepadBindings(InputProfile& profile, UserAction action, const std:
         profile.Bind(action, binding);
 }
 
+void ReplaceControllerBindings(InputProfile& profile, UserAction action,
+                               const std::vector<InputBinding>& replacements)
+{
+    std::vector<InputBinding> bindings;
+    for (const InputBinding& binding : profile.GetBindingEntries(action))
+        if (!IsControllerCode(binding.code.toLegacy()))
+            bindings.push_back(binding);
+    bindings.insert(bindings.end(), replacements.begin(), replacements.end());
+    profile.ClearBindings(action);
+    for (const InputBinding& binding : bindings)
+        profile.Bind(action, binding);
+}
+
 void BindAxisPair(InputProfile& profile, UserAction negativeY, UserAction positiveY, UserAction negativeX,
                   UserAction positiveX, int xAxis, int yAxis, InputCode modifier = InputCode{})
 {
@@ -97,6 +118,39 @@ void BindAxisPair(InputProfile& profile, UserAction negativeY, UserAction positi
                            {InputBinding(InputCode::GamepadAx(xAxis), modifier, ActivationMode::OnHold, -1.0f)});
     ReplaceGamepadBindings(profile, positiveX,
                            {InputBinding(InputCode::GamepadAx(xAxis), modifier, ActivationMode::OnHold, 1.0f)});
+}
+
+int XRAxisPairBase(int packedCode)
+{
+    if (InputBindingDevice(packedCode) != static_cast<int>(InputDevice::XRAxis))
+        return -1;
+    const int value = InputBindingValue(packedCode);
+    const int axis = value & 0xff;
+    if (axis != static_cast<int>(XRAxis::ThumbstickX) && axis != static_cast<int>(XRAxis::ThumbstickY))
+        return -1;
+    return (value & 0xff00) | static_cast<int>(XRAxis::ThumbstickX);
+}
+
+void ReplaceXRAxisPair(InputProfile& profile, UserAction negativeY, UserAction positiveY, UserAction negativeX,
+                       UserAction positiveX, int hand, InputCode modifier = InputCode{})
+{
+    const InputCode xAxis = InputCode::XRAx(hand, static_cast<int>(XRAxis::ThumbstickX));
+    const InputCode yAxis = InputCode::XRAx(hand, static_cast<int>(XRAxis::ThumbstickY));
+    auto replace = [&](UserAction action, InputCode code, float scale)
+    {
+        std::vector<InputBinding> bindings;
+        for (const InputBinding& binding : profile.GetBindingEntries(action))
+            if (InputBindingDevice(binding.code.toLegacy()) != static_cast<int>(InputDevice::XRAxis))
+                bindings.push_back(binding);
+        bindings.emplace_back(code, modifier, ActivationMode::OnHold, scale);
+        profile.ClearBindings(action);
+        for (const InputBinding& binding : bindings)
+            profile.Bind(action, binding);
+    };
+    replace(negativeY, yAxis, -1.0f);
+    replace(positiveY, yAxis, 1.0f);
+    replace(negativeX, xAxis, -1.0f);
+    replace(positiveX, xAxis, 1.0f);
 }
 
 int AxisPairBase(int packedCode)
@@ -124,12 +178,20 @@ const char* AxisPairLabelFor(const InputProfile& profile, UserAction action, int
 {
     for (const InputBinding& binding : profile.GetBindingEntries(action))
     {
-        int packed = binding.code.toLegacy();
-        if (InputBindingDevice(packed) != INPUT_DEVICE_STICK_AXIS)
-            continue;
-        const char* label = AxisPairLabel(AxisPairBase(packed));
-        if (*label)
-            return label;
+        const int packed = binding.code.toLegacy();
+        if (InputBindingDevice(packed) == INPUT_DEVICE_STICK_AXIS)
+        {
+            const char* label = AxisPairLabel(AxisPairBase(packed));
+            if (*label)
+                return label;
+        }
+        else if (InputBindingDevice(packed) == static_cast<int>(InputDevice::XRAxis))
+        {
+            const int hand = (InputBindingValue(packed) >> 8) & 0xff;
+            const int axis = InputBindingValue(packed) & 0xff;
+            if (axis == static_cast<int>(XRAxis::ThumbstickX) || axis == static_cast<int>(XRAxis::ThumbstickY))
+                return hand == 0 ? "XR Left Stick" : "XR Right Stick";
+        }
     }
     return AxisPairLabel(fallback);
 }
@@ -168,7 +230,7 @@ const char* GamepadPage::TitleText() const
 
 const char* GamepadPage::DeviceNoun() const
 {
-    return LocalizeString("STR_DISP_OPT_CTL_GAMEPAD");
+    return "Controller";
 }
 
 bool GamepadPage::DeviceFilter(int packedCode) const
@@ -176,7 +238,7 @@ bool GamepadPage::DeviceFilter(int packedCode) const
     if (packedCode < 0)
         return false;
     const int device = InputBindingDevice(packedCode);
-    return device == INPUT_DEVICE_STICK || device == INPUT_DEVICE_STICK_AXIS || device == INPUT_DEVICE_STICK_POV;
+    return IsControllerCode(packedCode);
 }
 
 bool GamepadPage::IsActionVisible(UserAction action, ControlsCategory category) const
@@ -215,6 +277,27 @@ const char* GamepadPage::BindingDisplayOverride(UserAction action, ControlsCateg
 
 bool GamepadPage::ApplyCaptureOverride(ControlsCategory category, UserAction action, int, int packedCode, int modifier)
 {
+    const int xrPairBase = XRAxisPairBase(packedCode);
+    if (xrPairBase >= 0)
+    {
+        const int hand = (xrPairBase >> 8) & 0xff;
+        auto& sub = InputSubsystem::Instance();
+        ContextList contexts = ContextsForCategory(category);
+        for (int i = 0; i < contexts.count; ++i)
+        {
+            InputProfile& profile = sub.GetProfile(contexts.data[i]);
+            if (IsMovementGroup(action, category))
+                ReplaceXRAxisPair(profile, UAMoveForward, UAMoveBack, UAMoveLeft, UAMoveRight, hand);
+            else if (IsAimGroup(action, category))
+                ReplaceXRAxisPair(profile, UAAimUp, UAAimDown, UAAimLeft, UAAimRight, hand);
+            else if (IsFreelookGroup(action))
+                ReplaceXRAxisPair(profile, UALookUp, UALookDown, UALookLeft, UALookRight, hand);
+            else
+                return false;
+        }
+        return true;
+    }
+
     const int baseAxis = AxisPairBase(packedCode);
     if (baseAxis < 0)
         return IsMovementGroup(action, category) || IsAimGroup(action, category) || IsFreelookGroup(action);
@@ -273,9 +356,9 @@ bool GamepadPage::ResetCategoryOverride(ControlsCategory category)
             UserAction action = actions[a];
             std::vector<InputBinding> replacements;
             for (const InputBinding& binding : src.GetBindingEntries(action))
-                if (IsGamepadCode(binding.code.toLegacy()))
+                if (IsControllerCode(binding.code.toLegacy()))
                     replacements.push_back(binding);
-            ReplaceGamepadBindings(dst, action, replacements);
+            ReplaceControllerBindings(dst, action, replacements);
         }
     }
     return true;

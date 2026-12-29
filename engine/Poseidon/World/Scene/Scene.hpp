@@ -52,6 +52,10 @@ class SortObject : public RefCount
 
     bool notUsed; // not used when list was created - delete it
 
+    signed char stereoFrameDrawLOD = LOD_INVISIBLE;
+    signed char stereoFrameShadowLOD = LOD_INVISIBLE;
+    bool stereoFrameLodValid = false;
+
     float radius; // bounding sphere radius
 
     float distance2;
@@ -186,6 +190,11 @@ class Scene
     Ref<LODShapeWithShadow> _preloaded[MaxPreloadedShape];
 
     Camera* _camera;
+    Vector3 _stereoLodReferencePosition;
+    float _stereoLodReferenceScale = 0.0f;
+    float _stereoLodReferenceTopScale = 0.0f;
+    bool _stereoLodReferenceValid = false;
+    bool _stereoLodUpdateQuality = false;
     LightSun* _mainLight;
 
     FindArray<Link<Light>> _lights;
@@ -264,6 +273,20 @@ class Scene
     Camera* GetCamera() { return _camera; }
     const Camera* GetCamera() const { return _camera; }
     void SetCamera(const Camera& camera);
+    void SetStereoLODReference(Vector3Par position, float scale, float topScale, bool updateQuality)
+    {
+        _stereoLodReferencePosition = position;
+        _stereoLodReferenceScale = scale;
+        _stereoLodReferenceTopScale = topScale;
+        _stereoLodReferenceValid = scale > 0.0f && topScale > 0.0f;
+        _stereoLodUpdateQuality = updateQuality;
+        if (updateQuality)
+        {
+            for (int i = 0; i < _drawObjects.Size(); ++i)
+                _drawObjects[i]->stereoFrameLodValid = false;
+        }
+    }
+    void ClearStereoLODReference() { _stereoLodReferenceValid = false; }
 
     void SetConstantColor(ColorVal color) { _constantColor = color; }
     ColorVal GetConstantColor() const { return _constantColor; }
@@ -353,7 +376,7 @@ class Scene
     // Scene.cpp under the file-size limit.  Called from Pass2 when shadow maps are on.
     void RenderShadowMapDepthPass(int nDraw);
     void DrawObjectsAndShadowsPass3(); // last draw cockpits
-    void ObjectsDrawn();               // release all temporary information
+    void ObjectsDrawn(bool clearActiveLights = true); // release all temporary information
 
     // light color and position
     void DrawFlare(ColorVal color, Vector3Par pos, bool secondary = true);

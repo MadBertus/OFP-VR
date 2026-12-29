@@ -10,6 +10,7 @@
 #include <Poseidon/UI/Options/DifficultyPage.hpp>
 #include <Poseidon/UI/Options/GraphicsPage.hpp>
 #include <Poseidon/UI/Options/GamePage.hpp>
+#include <Poseidon/UI/Options/VRSettingsPage.hpp>
 
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/UI/DisplayUI.hpp>
@@ -36,6 +37,7 @@ void RefreshIndexLayout(OptionsShell& shell)
     };
 
     const bool showCredits = shell.ShouldShowCredits();
+    const bool showVrSettings = GEngine && GEngine->IsStereoModeRequested();
     if (auto* credits = shell.GetCtrl(1105))
         credits->ShowCtrl(true);
     if (auto* close = shell.GetCtrl(1106))
@@ -47,8 +49,11 @@ void RefreshIndexLayout(OptionsShell& shell)
     setNavText(1104, LocalizeString("STR_DISP_MAIN_OPT_GAME"));
     setNavText(1107, LocalizeString("STR_DISP_OPT_CONTROLS"));
     setNavText(1108, LocalizeString("STR_DISP_OPTIONS_DIFFICULTY"));
-    setNavText(1105, LocalizeString(showCredits ? "STR_DISP_MAIN_CREDITS" : "STR_DISP_CLOSE"));
+    setNavText(1105, showVrSettings ? "VR settings"
+                                    : LocalizeString(showCredits ? "STR_DISP_MAIN_CREDITS" : "STR_DISP_CLOSE"));
     setNavText(1106, LocalizeString("STR_DISP_CLOSE"));
+    if (auto* close = shell.GetCtrl(1106))
+        close->ShowCtrl(showCredits || showVrSettings);
 }
 } // namespace
 
@@ -94,6 +99,11 @@ bool IndexPage::OnNav(OptionsShell& shell, int idc)
             shell.PushPage(std::make_unique<DifficultyPage>());
             return true;
         case 1105: // Credits / Close
+            if (GEngine && GEngine->IsStereoModeRequested())
+            {
+                shell.PushPage(std::make_unique<VRSettingsPage>());
+                return true;
+            }
             if (!shell.ShouldShowCredits())
             {
                 shell.PopPage();

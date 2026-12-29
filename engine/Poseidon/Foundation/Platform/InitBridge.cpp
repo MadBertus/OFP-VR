@@ -25,6 +25,7 @@
 using Poseidon::ParseConfig;
 using Poseidon::ParseRemaster;
 using Poseidon::ParseResource;
+using Poseidon::MergeVRSettingsResource;
 using Poseidon::ParseStringtable;
 
 using namespace Poseidon;
@@ -81,6 +82,9 @@ bool InitLanguageAndConfig()
 
     // Parse resource files from all mod directories
     DoVerify(ModSystem::EnumDirectories(ParseResource, nullptr));
+    if (IsMenuOverriddenByMod())
+        MergeBaseResourceExtra();
+    MergeVRSettingsResource();
     LOG_DEBUG(Core, "After config parsing: Total allocated: {}", Poseidon::Foundation::MemoryUsed() / 1024);
 
     return true;

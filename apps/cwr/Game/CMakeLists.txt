@@ -87,7 +87,9 @@ if(MSVC OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_FRONTEN
 endif()
 
 set_target_properties(PoseidonGame PROPERTIES
-    OUTPUT_NAME "PoseidonGame"
+    # Keep the existing logical CMake target for shared engine/deployment
+    # wiring, while naming the user-facing executable after this fork.
+    OUTPUT_NAME "OFP-VR"
 )
 
 include(${CMAKE_SOURCE_DIR}/cmake/DistCopy.cmake)

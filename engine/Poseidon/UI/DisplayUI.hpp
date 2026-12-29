@@ -1070,6 +1070,7 @@ class DisplayInterrupt : public Display
 
     Control* OnCreateCtrl(int type, int idc, const ParamEntry& cls) override;
     void OnButtonClicked(int idc) override;
+    void OnSimulate(EntityAI* vehicle) override;
     void OnChildDestroyed(int idd, int exit) override;
     ControllerUiScene GetControllerUiScene() const override;
     bool DoControllerUiAction(ControllerUiAction action) override;

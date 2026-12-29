@@ -18,6 +18,7 @@ class TextBankGL33;
 #define PROFILE_DX_SCOPE(name)
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -40,6 +41,7 @@ enum PixelShaderSpecular
 
 #include <glad/gl.h>
 #include <SDL3/SDL.h>
+#include <PoseidonGL33/VR/OpenXRGL.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
 typedef int ZFyzType;
@@ -381,6 +383,29 @@ class EngineGL33 : public Engine
   protected:
     // GL context (SDL_GLContext, held as void* to keep SDL out of this header)
     void* _glContext = nullptr;
+    Poseidon::GL33::OpenXRGL _openXR;
+    std::array<Poseidon::GL33::OpenXREye, 2> _xrEyes{};
+    GLuint _xrEyeFramebuffer = 0;
+    int _xrEyeWidth = 0;
+    int _xrEyeHeight = 0;
+    int _xrPreviousWidth = 0;
+    int _xrPreviousHeight = 0;
+    bool _xrStereoFramePresented = false;
+    bool _xrDesktopMirrorBlackened = false;
+    bool _xrEyeCapturePending = false;
+    uint8_t _xrEyeCaptureMask = 0;
+    uint32_t _xrEyeCaptureSerial = 0;
+    uint32_t _xrTerrainDiagCaptureSerial = 0;
+    uint8_t _xrTerrainDiagEyeMask = 0;
+    bool _xrOriginPoseValid = false;
+    bool _xrHeadLockedOverlay = false;
+    float _xrOverlayOffsetX = 0.0f;
+    float _xrOverlayOffsetY = 0.0f;
+    float _xrOverlayScale = 1.0f;
+    XrPosef _xrOriginPose{};
+    int _xrCurrentStereoEye = -1;
+    std::array<std::array<float, 2>, 2> _xrHudProjectionOffset{};
+    std::array<std::array<float, 2>, 2> _xrHudProjectionScale{{{1.0f, 1.0f}, {1.0f, 1.0f}}};
 
     int _prepSpec;
     // Most recently bound TEXTURE1 handle.  Tracks SetMultiTexturing's
@@ -678,6 +703,22 @@ class EngineGL33 : public Engine
     void InitDraw(bool clear = false, PackedColor color = PackedColor(0)) override;
     void FinishDraw() override;
     void NextFrame() override;
+    bool BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views) override;
+    bool BeginStereoEye(size_t eye) override;
+    bool IsStereoRendering() const override { return _xrCurrentStereoEye >= 0; }
+    bool IsStereoModeRequested() const override { return _openXR.IsRequested(); }
+    bool IsStereoEyeScreenshotCapturePending() const override { return _xrEyeCapturePending; }
+    void EndStereoEye(size_t eye) override;
+    void DrawVRControllerModels(const Matrix4& cameraTransform, const Poseidon::XRInputSource& input,
+                                const Poseidon::ControllerUiScene& scene) override;
+    void ResetVRControllerModels();
+    void EndStereoFrame() override;
+    void SetXRHeadLockedOverlay(bool enabled) override;
+    void SetXRHeadLockedOverlayTransform(float offsetX, float offsetY, float scale) override;
+    bool ToggleStereoMode() override;
+    bool QueueStereoEyeScreenshotCapture() override;
+    void UpdateXRInput() override;
+    void SetXRHaptics(float left, float right, float durationSeconds) override;
     void SetTerrainHeightmap(const float* heights, int width, int height, float invGrid, float invLandGrid) override;
     void PrepareTerrain(const TerrainSetup& setup) override;
     void DrawTerrain(const GroundSegment* segments, size_t count, const TLMaterial& mat) override;
@@ -786,6 +827,7 @@ class EngineGL33 : public Engine
     unsigned int _shadowMapTex = 0;                // GL depth texture ARRAY to sample
     int _shadowMapRes = 0;                         // its resolution
     unsigned int _heightMapTex = 0;                // GL R32F terrain height texture
+    float _heightMapInvGrid = 0.0f;
     struct TerrainInstancedGL33* _terrainInst = nullptr; // instanced terrain state
     int _shadowCascades = 0;                       // active cascade count this frame
     int _shadowOmniCount = 0;                      // leading omni (camera-sphere) tiers — distance-selected

@@ -274,9 +274,16 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
         return;
     }
 
-    // Request OpenGL 3.3 Core Profile
+    // SteamVR's OpenXR runtime requires a newer OpenGL context than the
+    // engine's original 3.3 baseline.  The 4.3 core profile remains
+    // compatible with this renderer's 3.3-era shaders and calls.
+#ifdef _WIN32
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 
     // Forward-compatible flag is required by Apple's GL implementation
@@ -385,6 +392,16 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
 
     // Create OpenGL context
     _glContext = SDL_GL_CreateContext(_sdlWindow);
+#ifdef _WIN32
+    if (!_glContext)
+    {
+        // Keep flat mode available on older hardware that cannot create 4.1.
+        LOG_WARN(Graphics, "GL33: OpenGL 4.3 context unavailable; retrying with 3.3: {}", SDL_GetError());
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        _glContext = SDL_GL_CreateContext(_sdlWindow);
+    }
+#endif
     if (!_glContext)
     {
         LOG_ERROR(Graphics, "GL33: SDL_GL_CreateContext failed: {}", SDL_GetError());
@@ -479,6 +496,8 @@ EngineGL33::~EngineGL33()
     DebugOverlay::Shutdown();
 
     FreeTerrainInstanced();
+
+    _openXR.Shutdown();
 
     ShutdownGL();
 

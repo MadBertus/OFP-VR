@@ -487,6 +487,8 @@ struct AutoKeyEvent
     TimedTrigger trigger;
     SDL_Scancode scancode;
     SDL_Keymod mod;
+    bool keyDownOnly = false;
+    bool keyUpOnly = false;
 };
 
 struct AutoScreenshotSpec
@@ -495,7 +497,9 @@ struct AutoScreenshotSpec
     std::string path;
 };
 
-// Parse --auto-keys ("trigger:scancode[:modflags],..."). Missing-colon tokens skipped.
+// Parse --auto-keys ("trigger:scancode[:modflags|down|up],..."). A down event
+// can be paired with a later up event to exercise held keyboard input in
+// automated gameplay runs. Missing-colon tokens are skipped.
 static std::vector<AutoKeyEvent> ParseAutoKeys(const std::string& spec)
 {
     std::vector<AutoKeyEvent> out;
@@ -513,16 +517,24 @@ static std::vector<AutoKeyEvent> ParseAutoKeys(const std::string& spec)
         auto colon2 = rest.find(':');
         int sc;
         SDL_Keymod mod = SDL_KMOD_NONE;
+        bool keyDownOnly = false;
+        bool keyUpOnly = false;
         if (colon2 != std::string::npos)
         {
             sc = std::stoi(rest.substr(0, colon2));
-            mod = (SDL_Keymod)std::stoi(rest.substr(colon2 + 1));
+            const std::string modeOrMod = rest.substr(colon2 + 1);
+            if (modeOrMod == "down")
+                keyDownOnly = true;
+            else if (modeOrMod == "up")
+                keyUpOnly = true;
+            else
+                mod = (SDL_Keymod)std::stoi(modeOrMod);
         }
         else
         {
             sc = std::stoi(rest);
         }
-        out.push_back({trig, (SDL_Scancode)sc, mod});
+        out.push_back({trig, (SDL_Scancode)sc, mod, keyDownOnly, keyUpOnly});
     }
     if (!out.empty())
         LOG_INFO(Core, "Auto-keys: {} events scheduled", out.size());
@@ -661,6 +673,16 @@ int GameApplication::RunAfterArgumentParsing()
     // first boot since most graphics quality knobs benefit from
     // sensible defaults out of the box.
     LoadAndApplyGraphicsConfig();
+
+    // --vr opts out of lazy OpenXR initialization and starts directly in VR.
+    // The engine, SDL window, and display configuration are ready here, before
+    // the first world/menu frame is rendered.
+    if (AppConfig::Instance().StartInVR())
+    {
+        LOG_INFO(Graphics, "--vr requested; initializing OpenXR at startup");
+        if (!GEngine->ToggleStereoMode())
+            LOG_WARN(Graphics, "--vr startup failed; continuing in flat mode");
+    }
 
     if (!InitializeWorld())
     {
@@ -1046,14 +1068,21 @@ void GameApplication::RunMainLoop()
             if (TriggerReady(ak.trigger, mainFrameCounter, elapsedMs))
             {
                 SDL_Event ev = {};
-                ev.type = SDL_EVENT_KEY_DOWN;
+                ev.type = ak.keyUpOnly ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
                 ev.key.scancode = ak.scancode;
+                ev.key.key = SDL_GetKeyFromScancode(ak.scancode, ak.mod, false);
                 ev.key.mod = ak.mod;
+                ev.key.down = !ak.keyUpOnly;
                 SDL_PushEvent(&ev);
-                ev.type = SDL_EVENT_KEY_UP;
-                SDL_PushEvent(&ev);
-                LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s sc={}", mainFrameCounter, elapsedMs / 1000.0f,
-                         (int)ak.scancode);
+                if (!ak.keyDownOnly && !ak.keyUpOnly)
+                {
+                    ev.type = SDL_EVENT_KEY_UP;
+                    ev.key.down = false;
+                    SDL_PushEvent(&ev);
+                }
+                LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s sc={} action={}", mainFrameCounter,
+                         elapsedMs / 1000.0f, (int)ak.scancode,
+                         ak.keyDownOnly ? "down" : ak.keyUpOnly ? "up" : "tap");
             }
         }
 
@@ -1247,19 +1276,22 @@ void GameApplication::RunMainLoop()
                 continue;
             }
             SDL_Event ev = {};
-            ev.type = SDL_EVENT_KEY_DOWN;
+            ev.type = ak.keyUpOnly ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
             ev.key.scancode = ak.scancode;
             ev.key.key = SDL_GetKeyFromScancode(ak.scancode, ak.mod, false);
             ev.key.mod = ak.mod;
-            ev.key.down = true;
+            ev.key.down = !ak.keyUpOnly;
             SDL_PushEvent(&ev);
 
-            // Also push KEY_UP on the next tick
-            ev.type = SDL_EVENT_KEY_UP;
-            ev.key.down = false;
-            SDL_PushEvent(&ev);
-            LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s scancode={} mod={}", mainFrameCounter,
-                     elapsedMs / 1000.0f, (int)ak.scancode, (int)ak.mod);
+            if (!ak.keyDownOnly && !ak.keyUpOnly)
+            {
+                ev.type = SDL_EVENT_KEY_UP;
+                ev.key.down = false;
+                SDL_PushEvent(&ev);
+            }
+            LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s scancode={} action={} mod={}", mainFrameCounter,
+                     elapsedMs / 1000.0f, (int)ak.scancode,
+                     ak.keyDownOnly ? "down" : ak.keyUpOnly ? "up" : "tap", (int)ak.mod);
         }
 
         auto frameT0 = TerrainProfile::Now();

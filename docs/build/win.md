@@ -1,18 +1,8 @@
-# Installing on Windows
+# Building OFP-VR on Windows
 
-You can install CWR-CE on Windows by [downloading the development builds](#development-builds) or by [building it yourself](#building-manually), then [moving the binaries into a directory with the game data](#install-binaries-alongside-game-data).
-
-## Development builds
-
-The quickest way to play the game is to download pre-built binaries. Changes to CWR-CE are automatically compiled and tested, and the resulting CI builds are published on the following webpage: <https://ofpisnotdead-com.github.io/CWR-CE-builds/#main>
-
-On this page, the download links for the latest build are sorted to the top of the list. Among the download options, you'll find:
-
-- `Linux-x64-rwdi-Game` - The full game. Intended to be run with the [Steam](https://store.steampowered.com/app/65790/Arma_Cold_War_Assault_Remastered/) or [GOG](https://www.gog.com/en/game/arma_cold_war_assault) game data, but you may use it with the [Steam demo data](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/) to unlock usage of additional features (like the editor).
-- `Windows-x64-rwdi-GameDemo` - The game demo, with fewer features. Intended to be run with the [Steam demo data](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/).
-- `Windows-x64-rwdi-Server` - The multiplayer server.
-
-After downloading the binaries you are interested in, you must [install them](#install-binaries-alongside-game-data).
+Build OFP-VR from this source tree, then place `OFP-VR.exe` alongside the game
+data. The CWR-CE CI downloads are base-engine builds and do not include the
+OFP-VR fork.
 
 ## Building manually
 
@@ -46,18 +36,12 @@ $env:PATH = "$env:VCPKG_ROOT;$env:PATH"
 
 Note that these commands will only set the vcpkg environment variables for the current session. For the environment variables to persist, they must be set in the Windows System Environment Variables panel.
 
-### Downloading the repository
+### Opening the source tree
 
-The CWR-CE [source code repository](https://github.com/ofpisnotdead-com/CWR-CE) can be cloned with [Git](https://git-scm.com/) using the following command, run in PowerShell:
-
-```powershell
-cd $env:USERPROFILE; git clone https://github.com/ofpisnotdead-com/CWR-CE.git
-```
-
-Before moving on to the [compiling steps](#compiling), we should make sure we are working in the new directory with the CWR-CE source code:
+Open PowerShell in the OFP-VR source directory before compiling:
 
 ```powershell
-cd CWR-CE
+Set-Location C:\path\to\OFP-VR
 ```
 
 ### Compiling
@@ -69,7 +53,8 @@ cmake --preset win-x64-clang-rwdi
 cmake --build build/win-x64-clang-rwdi
 ```
 
-Note that these may take a while, especially the first time they are run. Afterwards, the binaries will be available in the `dist\win-x64-clang-rwdi` directory. For example, `dist\win-x64-clang-rwdi\PoseidonGame.exe` is the full game binary.
+Note that these may take a while, especially the first time they are run. The
+game binary is written to `dist\win-x64-clang-rwdi\OFP-VR.exe`.
 
 ## Install binaries alongside game data
 
@@ -78,4 +63,5 @@ The game expects to be run alongside remastered game data, including the [Steam 
 1. Install the [game](https://store.steampowered.com/app/65790/Arma_Cold_War_Assault_Remastered/) or [demo](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/) within Steam, or the [game from GOG](https://www.gog.com/en/game/arma_cold_war_assault).
 2. Copy the binaries into the `Remastered` folder in the game's files, or the top level of the demo's downloaded files. If you aren't sure how to find these on Steam, follow the instructions in the [Steam Support article for finding bonus content](https://help.steampowered.com/en/faqs/view/720F-F7D3-0EB2-059F).
 
-After the binaries are in place, they may be run directly, or you may press play in Steam/GOG Galaxy.
+Run `OFP-VR.exe` directly from the `Remastered` directory so it can find the
+game data. The store launch entry still targets the original executable.

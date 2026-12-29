@@ -510,6 +510,25 @@ class Man: public Person
 
 	Vector3 _aimingPositionWorld;
 	Vector3 _cameraPositionWorld;
+	// Local VR restraint target. Stored per Man so this never changes shared type data.
+	Vector3 _vrGrabTargetWorld;
+	Vector3 _vrGrabContactLocal;
+	bool _vrGrabTargetActive = false;
+	bool _vrGrabTargetRightHand = true;
+	// Per-LOD right-hand correction for the active VR weapon proxy. Weapon
+	// proxies rebuild their transform through AnimateMatrix after Animate()
+	// has applied the hand IK, so retain the tracked-vs-animated hand delta.
+	Matrix4 _vrRightHandDelta[MAX_LOD_LEVELS];
+	bool _vrRightHandPoseValid[MAX_LOD_LEVELS] = {};
+	// Fallback for weapon-camera and firing queries that use the memory LOD,
+	// which may not have received an Animate() call in the current frame.
+	Matrix4 _vrRightHandDeltaLatest;
+	bool _vrRightHandPoseValidLatest = false;
+	// Closest vertices at the named-section seams used by the two-bone arm IK.
+	// Four pairs per arm: shoulder/elbow/wrist and torso-to-shoulder, cached
+	// because the model's original vertex positions do not change between poses.
+	int _vrArmJointPoints[MAX_LOD_LEVELS][16] = {};
+	bool _vrArmJointPointsReady[MAX_LOD_LEVELS] = {};
 
 	float _manScale;
 
@@ -611,10 +630,15 @@ class Man: public Person
 
 	float _turnWanted;
 	float _turnToDo; // how much turn is reqired from mouse movement
+	bool _vrSnapTurnStickActive = false;
+	bool _vrTeleportStickActive = false;
 
 	mutable SurroundTracker _surround;
 
 	UnitPosition _unitPos;
+	// Requested by the local VR smooth-crouch control: 0=lying, 1=crouched,
+	// 2=standing, -1=let the normal input/AI stance logic decide.
+	int _vrHeadHeightStance = -1;
 
 	Head _head;
 
@@ -742,6 +766,14 @@ class Man: public Person
 
 	void ShowHead(int level, bool show = true) override;
 	void ShowWeapons(bool showPrimary = true, bool showSecondary = true) override;
+	void SetVRGrabTarget(bool rightHand, Vector3Par worldTarget, Vector3Par contactLocal)
+	{
+		_vrGrabTargetRightHand = rightHand;
+		_vrGrabTargetWorld = worldTarget;
+		_vrGrabContactLocal = contactLocal;
+		_vrGrabTargetActive = true;
+	}
+	void ClearVRGrabTarget() { _vrGrabTargetActive = false; }
 
 	protected:
 	void SwitchMove(MoveId id, ActionContextBase *context);
@@ -778,6 +810,7 @@ class Man: public Person
 
 	UnitPosition GetUnitPosition() const override;
 	void SetUnitPosition(UnitPosition status) override;
+	void SetVRHeadHeightStance(float headHeightMeters, bool enabled);
 
 	void Destroy( EntityAI *owner, float overkill, float minExp, float maxExp ) override;
 	void HitBy(EntityAI *owner, float howMuch, RString ammo) override;

@@ -397,6 +397,12 @@ void EngineGL33::SetMsaaSamples(int samples)
 
 void EngineGL33::RenderTargetSize(int& w, int& h) const
 {
+    if (_xrEyeFramebuffer)
+    {
+        w = SSAAActive() ? _ssaaW : _xrEyeWidth;
+        h = SSAAActive() ? _ssaaH : _xrEyeHeight;
+        return;
+    }
     if (SSAAActive())
     {
         w = _ssaaW;
@@ -428,17 +434,32 @@ void EngineGL33::DestroySSAATarget()
 void EngineGL33::ApplyPendingRenderScale()
 {
     int winW = _w, winH = _h;
-    if (_sdlWindow)
+    // While an OpenXR eye is active, the offscreen AA target must match that
+    // eye's recommended image size.  Reusing the desktop-sized target here
+    // silently rendered every eye at monitor resolution before upscaling it
+    // into the OpenXR swapchain (which blurred the HUD and distorted the
+    // aspect ratio of world geometry).
+    if (!_xrEyeFramebuffer && _sdlWindow)
         SDL_GetWindowSizeInPixels(_sdlWindow, &winW, &winH);
 
-    // Every frame renders into this offscreen target — the window framebuffer
-    // is single-sampled (scaling blits into a multisampled target are
-    // illegal), so the frame target carries whatever AA is configured: the
-    // MSAA sample count and the SSAA scale are both live knobs (dev panel
-    // Render tab / GraphicsConfig).  Both default OFF.
+    // At native size with MSAA disabled, render directly to the active target.
+    // In VR that is the acquired eye swapchain image; in flat mode it is the
+    // window back buffer. Creating a same-size intermediate FBO here needlessly
+    // churns between desktop and eye dimensions on every stereo frame.
     const float want = _pendingRenderScale < 1.001f ? 1.0f : _pendingRenderScale;
     const int sw = static_cast<int>(winW * want + 0.5f);
     const int sh = static_cast<int>(winH * want + 0.5f);
+
+    if (want <= 1.001f && _pendingMsaaSamples < 2)
+    {
+        if (SSAAActive())
+            DestroySSAATarget();
+        _renderScale = 1.0f;
+        _msaaSamples = 0;
+        _msaaActive = false;
+        return;
+    }
+
     if (SSAAActive() && sw == _ssaaW && sh == _ssaaH && want == _renderScale && _pendingMsaaSamples == _msaaSamples)
         return;
     DestroySSAATarget();
@@ -495,8 +516,9 @@ void EngineGL33::ResolveSSAAToDefault()
 {
     if (!SSAAActive())
         return;
-    int winW = _w, winH = _h;
-    if (_sdlWindow)
+    int winW = _xrEyeFramebuffer ? _xrEyeWidth : _w;
+    int winH = _xrEyeFramebuffer ? _xrEyeHeight : _h;
+    if (!_xrEyeFramebuffer && _sdlWindow)
         SDL_GetWindowSizeInPixels(_sdlWindow, &winW, &winH);
     // Two blits: a multisample resolve needs equal dimensions, the
     // downsample needs LINEAR filtering — one glBlitFramebuffer can't do both.
@@ -504,15 +526,15 @@ void EngineGL33::ResolveSSAAToDefault()
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
     glBlitFramebuffer(0, 0, _ssaaW, _ssaaH, 0, 0, _ssaaW, _ssaaH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaResolveFbo);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _xrEyeFramebuffer ? _xrEyeFramebuffer : 0);
     glBlitFramebuffer(0, 0, _ssaaW, _ssaaH, 0, 0, winW, winH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _xrEyeFramebuffer ? _xrEyeFramebuffer : 0);
     glViewport(0, 0, winW, winH);
 }
 
 void EngineGL33::BindFrameRenderTarget()
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, SSAAActive() ? _ssaaFbo : 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, SSAAActive() ? _ssaaFbo : _xrEyeFramebuffer);
     int w, h;
     RenderTargetSize(w, h);
     glViewport(0, 0, w, h);
@@ -571,6 +593,7 @@ void EngineGL33::CaptureScreenshotIfPending()
 
 void EngineGL33::BackToFront()
 {
+    const bool xrEyeActive = _xrEyeFramebuffer != 0;
     // SSAA: the game frame (3D + HUD) is complete on the scaled target —
     // resolve + downsample it into the default framebuffer first, so the
     // overlay renders at native size and the screenshot reads the final
@@ -578,30 +601,36 @@ void EngineGL33::BackToFront()
     ResolveSSAAToDefault();
 
     // Before the overlay and the capture: corrects game + HUD, not the overlay.
-    ApplyGammaPass();
+    if (!xrEyeActive)
+        ApplyGammaPass();
 
     // ImGui composites on top of game + HUD.  Render BEFORE the screenshot
     // capture so trident captures include the overlay (same pixels the user
     // sees after SwapWindow).  Both calls are safe no-ops when disabled.
-    DebugOverlay::NewFrame();
-    DebugOverlay::Render();
-    // ImGui's GL backend binds its own VAO/textures — drop the bind cache
-    // so the next cached bind re-applies real state (B-007).
-    GL33Bind::Invalidate();
-    InvalidatePipelineCache();
+    if (!xrEyeActive)
+    {
+        DebugOverlay::NewFrame();
+        DebugOverlay::Render();
+        // ImGui's GL backend binds its own VAO/textures — drop the bind cache
+        // so the next cached bind re-applies real state (B-007).
+        GL33Bind::Invalidate();
+        InvalidatePipelineCache();
+    }
 
     // Trident's `triScreenshot` enqueues a path; we capture here so the
     // readback samples the same back buffer that's about to swap.
     // Readback after SwapWindow on a double-buffered context is
     // undefined, so the capture has to happen pre-swap.
-    CaptureScreenshotIfPending();
+    if (!xrEyeActive)
+        CaptureScreenshotIfPending();
 
-    if (_glContext && _sdlWindow)
+    if (!xrEyeActive && _glContext && _sdlWindow)
         SDL_GL_SwapWindow(_sdlWindow);
 
     // Frame boundary: apply a pending render-scale change and (re)bind the
     // frame render target for the next frame's draws.
-    ApplyPendingRenderScale();
+    if (!xrEyeActive)
+        ApplyPendingRenderScale();
     BindFrameRenderTarget();
 }
 

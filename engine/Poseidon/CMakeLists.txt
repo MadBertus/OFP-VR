@@ -281,6 +281,11 @@ endif()
 find_package(cJSON CONFIG REQUIRED)
 target_link_libraries(Poseidon PUBLIC cjson)
 
+# cgltf is a single-header glTF 2.0 parser. Its implementation is compiled in
+# Asset/Formats/glTF/GltfLoader.cpp; only the include path is needed here.
+find_path(CGLTF_INCLUDE_DIR cgltf.h REQUIRED)
+target_include_directories(Poseidon PRIVATE ${CGLTF_INCLUDE_DIR})
+
 # zstd: downloaded mods ship as zstd-wrapped PBOs (.pbo.zst); ModArchive streams
 # the decode on unpack. BSD-3-Clause libzstd.
 find_package(zstd CONFIG REQUIRED)

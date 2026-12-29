@@ -244,7 +244,7 @@ namespace Poseidon
 
 void PrepareTexture(Texture* texture, float z2, int special, float areaOTex);
 
-void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec)
+void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec, float widthPixels)
 {
     static Ref<LODShapeWithShadow> shape;
     static Ref<ObjectColored> obj;
@@ -276,7 +276,13 @@ void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int
 
     obj->SetConstantColor(color);
     ObjectLine::SetPos(shape, VZero, end - start);
+    // The backend's existing 3D line primitive reads this engine-local width
+    // synchronously while submitting the draw. Restore it immediately so the
+    // requested width cannot leak into a later line call.
+    const float previousWidthPixels = _drawLine3DWidthPixels;
+    _drawLine3DWidthPixels = widthPixels > 1.0f ? widthPixels : 1.0f;
     obj->Draw(0, ClipAll, *obj);
+    _drawLine3DWidthPixels = previousWidthPixels;
 }
 
 void Engine::DrawText3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags clip, Font* font, PackedColor color,

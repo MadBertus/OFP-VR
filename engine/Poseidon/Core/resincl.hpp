@@ -836,6 +836,7 @@ CMD_RADIO_CUSTOM_0
 #define IDC_INT_ABORT									104
 #define IDC_INT_RETRY									105
 #define IDC_INT_TITLE									106
+#define IDC_INT_VR_SETTINGS						107
 
 // Mission end display
 #define IDC_ME_SUBTITLE								101

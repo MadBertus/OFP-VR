@@ -61,6 +61,9 @@ public:
     
     bool NoSplash() const { return _noSplash; }
 
+    /// Start the graphics engine in OpenXR VR mode (--vr).
+    bool StartInVR() const { return _startInVR; }
+
     /// Check if the ASCII-art dedicated-server startup banner should be skipped
     bool NoBanner() const { return _noBanner; }
     
@@ -164,7 +167,8 @@ public:
     /// Require addon banks to declare encryption metadata
     bool RequireEncryptedAddons() const { return _requireEncryptedAddons; }
 
-    /// Use legacy game-folder paths for profiles, config, and editor missions.
+    /// Use game-folder paths for profiles, config, user data, and editor missions.
+    /// This is the default; --newpaths selects AppData + Documents locations.
     bool OldPaths() const { return _oldPaths; }
 
     // Initialization flags
@@ -358,6 +362,7 @@ private:
     int _windowHeight = 600;
     bool _widthExplicit = false;
     bool _heightExplicit = false;
+    bool _startInVR = false;
     bool _noSplash = false;
     bool _noBanner = false;
     bool _noMenuScene = false;
@@ -403,7 +408,7 @@ private:
     RString _workshopDir; // resolved --workshop-dir base ("" if unset)
     std::string _language;
     bool _requireEncryptedAddons = false;
-    bool _oldPaths = false;
+    bool _oldPaths = true;
 
     // Initialization flags
     bool _noMap = false;

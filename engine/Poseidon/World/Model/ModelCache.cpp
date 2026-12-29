@@ -6,11 +6,13 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODLoader.hpp>
+#include <Poseidon/Asset/Formats/glTF/GltfLoader.hpp>
 #include <Poseidon/IO/FileServer.hpp>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <cstring>
+#include <filesystem>
 
 namespace Poseidon
 {
@@ -61,6 +63,21 @@ std::shared_ptr<Poseidon::Model::Model> ModelCache::load(const std::string& file
 
 std::shared_ptr<Poseidon::Model::Model> ModelCache::loadFromFile(const std::string& filePath)
 {
+    std::string extension = std::filesystem::path(filePath).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (extension == ".gltf" || extension == ".glb")
+    {
+        auto model = std::make_shared<Poseidon::Model::Model>();
+        if (GltfLoader::LoadFromFile(filePath, *model))
+            return model;
+        // A PBO may contain an embedded .glb or a .gltf with data-URI buffers.
+        // The VFS fallback feeds its bytes into the loader's memory entry point.
+        if (GFileServer)
+            return loadFromFileServer(filePath);
+        return nullptr;
+    }
+
     std::ifstream file(filePath, std::ios::binary);
     if (!file)
     {
@@ -119,6 +136,17 @@ std::shared_ptr<Poseidon::Model::Model> ModelCache::loadFromFileServer(const std
     int dataSize = f.rest();
     if (dataSize < 8)
         return nullptr;
+
+    std::string extension = std::filesystem::path(filePath).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (extension == ".gltf" || extension == ".glb")
+    {
+        auto model = std::make_shared<Poseidon::Model::Model>();
+        if (!GltfLoader::LoadFromMemory(data, static_cast<size_t>(dataSize), filePath, *model))
+            return nullptr;
+        return model;
+    }
 
     char sig[5] = {};
     memcpy(sig, data, 4);

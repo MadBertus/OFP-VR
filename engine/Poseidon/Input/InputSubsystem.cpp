@@ -1,4 +1,5 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/Input/KeyInput.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -14,9 +15,11 @@
 #include <cmath>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
+#include <Poseidon/Graphics/Core/Engine.hpp>
 
 namespace Poseidon
 {
@@ -323,7 +326,47 @@ static bool QueryActionToDo(Input& in, UserAction action, bool reset, bool check
     return found;
 }
 
-static bool ProfileModifierHeld(const Input& in, InputCode modifier, bool checkFocus)
+static int XRHandFromCode(int code)
+{
+    return (code >> 8) & 0xff;
+}
+
+static int XRControlFromCode(int code)
+{
+    return code & 0xff;
+}
+
+static bool QueryXRButton(const XRInputSource& xrInput, int code)
+{
+    const int hand = XRHandFromCode(code);
+    const int button = XRControlFromCode(code);
+    if (!xrInput.active || hand < 0 || hand >= static_cast<int>(xrInput.hands.size()) ||
+        button < 0 || button >= static_cast<int>(XRButton::Count) || !xrInput.hands[hand].active)
+        return false;
+    return xrInput.hands[hand].buttons[button];
+}
+
+static bool QueryXRButtonPressed(const XRInputSource& xrInput, int code)
+{
+    const int hand = XRHandFromCode(code);
+    const int button = XRControlFromCode(code);
+    if (!xrInput.active || hand < 0 || hand >= static_cast<int>(xrInput.hands.size()) ||
+        button < 0 || button >= static_cast<int>(XRButton::Count) || !xrInput.hands[hand].active)
+        return false;
+    return xrInput.hands[hand].pressed[button];
+}
+
+static float QueryXRAxis(const XRInputSource& xrInput, int code)
+{
+    const int hand = XRHandFromCode(code);
+    const int axis = XRControlFromCode(code);
+    if (!xrInput.active || hand < 0 || hand >= static_cast<int>(xrInput.hands.size()) ||
+        axis < 0 || axis >= static_cast<int>(XRAxis::Count) || !xrInput.hands[hand].active)
+        return 0.0f;
+    return xrInput.hands[hand].axes[axis];
+}
+
+static bool ProfileModifierHeld(const Input& in, const XRInputSource& xrInput, InputCode modifier, bool checkFocus)
 {
     if (!modifier.valid())
         return true;
@@ -341,12 +384,16 @@ static bool ProfileModifierHeld(const Input& in, InputCode modifier, bool checkF
             return value >= 0 && value < N_JOYSTICK_AXES && std::fabs(in.gamepad.stickAxis[value]) > 0.8f;
         case INPUT_DEVICE_STICK_POV:
             return value >= 0 && value < N_JOYSTICK_POV && in.gamepad.stickPov[value];
+        case static_cast<int>(InputDevice::XRButton):
+            return QueryXRButton(xrInput, value);
+        case static_cast<int>(InputDevice::XRAxis):
+            return fabsf(QueryXRAxis(xrInput, value)) > 0.8f;
         default:
             return false;
     }
 }
 
-static float QueryProfileCode(const Input& in, InputCode code, bool checkFocus)
+static float QueryProfileCode(const Input& in, const XRInputSource& xrInput, InputCode code, bool checkFocus)
 {
     if (!code.valid())
         return 0.0f;
@@ -366,12 +413,16 @@ static float QueryProfileCode(const Input& in, InputCode code, bool checkFocus)
             return value >= 0 && value < N_JOYSTICK_AXES ? in.gamepad.stickAxis[value] : 0.0f;
         case INPUT_DEVICE_STICK_POV:
             return value >= 0 && value < N_JOYSTICK_POV && in.gamepad.stickPov[value] ? 1.0f : 0.0f;
+        case static_cast<int>(InputDevice::XRButton):
+            return QueryXRButton(xrInput, value) ? 1.0f : 0.0f;
+        case static_cast<int>(InputDevice::XRAxis):
+            return QueryXRAxis(xrInput, value);
         default:
             return 0.0f;
     }
 }
 
-static bool QueryProfileCodeToDo(Input& in, InputCode code, bool reset, bool checkFocus)
+static bool QueryProfileCodeToDo(Input& in, const XRInputSource& xrInput, InputCode code, bool reset, bool checkFocus)
 {
     if (!code.valid())
         return false;
@@ -398,19 +449,44 @@ static bool QueryProfileCodeToDo(Input& in, InputCode code, bool reset, bool che
                     in.gamepad.stickPovToDo[value] = false;
                 return ret;
             }
+        case static_cast<int>(InputDevice::XRButton):
+            if (checkFocus && in.gameFocusLost > 0)
+                return false;
+            return QueryXRButtonPressed(xrInput, value);
         default:
             return false;
     }
 }
 
-static float QueryProfileAction(const Input& in, const InputProfile& profile, UserAction action, bool checkFocus)
+static float QueryProfileAction(const Input& in, const XRInputSource& xrInput, const InputProfile& profile,
+                                UserAction action, bool checkFocus, bool skipXRTeleportMovement = false,
+                                bool xrActionMenuActive = false, bool skipXRStanceClick = false)
 {
     float sum = 0.0f;
     for (const InputBinding& binding : profile.GetBindingEntries(action))
     {
-        if (!ProfileModifierHeld(in, binding.modifier, checkFocus))
+        const bool locomotionAction = action == UAMoveForward || action == UAMoveBack || action == UAMoveLeft ||
+                                      action == UAMoveRight || action == UAMoveFastForward ||
+                                      action == UAMoveSlowForward;
+        if (skipXRTeleportMovement && locomotionAction && binding.code.device() == InputDevice::XRAxis)
             continue;
-        const float value = QueryProfileCode(in, binding.code, checkFocus) * binding.scale;
+        const uint32_t rightThumbstickClick = (1u << 8) | static_cast<uint32_t>(XRButton::ThumbstickClick);
+        if (skipXRStanceClick && binding.code.device() == InputDevice::XRButton &&
+            binding.code.code() == rightThumbstickClick)
+            continue;
+        const uint32_t rightThumbstickY = (1u << 8) | static_cast<uint32_t>(XRAxis::ThumbstickY);
+        if (action == UAAimUp || action == UAAimDown)
+        {
+            const XRHandInput& rightHand = xrInput.hands[static_cast<size_t>(XRHand::Right)];
+            const bool rightStickVerticalReserved =
+                xrActionMenuActive || rightHand.buttons[static_cast<size_t>(XRButton::ThumbstickClick)];
+            if (rightStickVerticalReserved && xrInput.active && rightHand.active &&
+                binding.code.device() == InputDevice::XRAxis && binding.code.code() == rightThumbstickY)
+                continue;
+        }
+        if (!ProfileModifierHeld(in, xrInput, binding.modifier, checkFocus))
+            continue;
+        const float value = QueryProfileCode(in, xrInput, binding.code, checkFocus) * binding.scale;
         switch (action)
         {
             case UAMoveForward:
@@ -445,8 +521,9 @@ static float QueryProfileAction(const Input& in, const InputProfile& profile, Us
     return sum;
 }
 
-static bool QueryProfileActionToDo(Input& in, const InputProfile& profile, UserAction action, bool& actionDone,
-                                   bool reset, bool checkFocus)
+static bool QueryProfileActionToDo(Input& in, const XRInputSource& xrInput, const InputProfile& profile,
+                                   UserAction action, bool& actionDone, bool reset, bool checkFocus,
+                                   bool skipXRStanceClick = false)
 {
     if (actionDone && in.actionDone[action])
         return false;
@@ -459,9 +536,13 @@ static bool QueryProfileActionToDo(Input& in, const InputProfile& profile, UserA
     bool found = false;
     for (const InputBinding& binding : profile.GetBindingEntries(action))
     {
-        if (!ProfileModifierHeld(in, binding.modifier, checkFocus))
+        const uint32_t rightThumbstickClick = (1u << 8) | static_cast<uint32_t>(XRButton::ThumbstickClick);
+        if (skipXRStanceClick && binding.code.device() == InputDevice::XRButton &&
+            binding.code.code() == rightThumbstickClick)
             continue;
-        if (QueryProfileCodeToDo(in, binding.code, false, checkFocus))
+        if (!ProfileModifierHeld(in, xrInput, binding.modifier, checkFocus))
+            continue;
+        if (QueryProfileCodeToDo(in, xrInput, binding.code, false, checkFocus))
             found = true;
     }
     return found;
@@ -591,6 +672,8 @@ void InputSubsystem::LoadDefaultProfiles()
 void InputSubsystem::SetContext(InputContext ctx)
 {
     context_ = ctx;
+    if (context_ != InputContext::Infantry)
+        xrActionMenuActive_ = false;
 }
 
 float InputSubsystem::GetAction(UserAction action, bool checkFocus) const
@@ -603,7 +686,11 @@ float InputSubsystem::GetAction(InputContext ctx, UserAction action, bool checkF
     const int idx = static_cast<int>(ctx);
     if (idx < 0 || idx >= kNumContexts)
         return 0.0f;
-    return QueryProfileAction(GInput, profiles_[idx], action, checkFocus);
+    const bool skipXRTeleportMovement = USER_CONFIG.vrTeleportMovement && xrInput_.active &&
+                                        ctx == InputContext::Infantry;
+    const bool skipXRStanceClick = xrInput_.active && ctx == InputContext::Infantry;
+    return QueryProfileAction(GInput, xrInput_, profiles_[idx], action, checkFocus, skipXRTeleportMovement,
+                              xrActionMenuActive_, skipXRStanceClick);
 }
 
 bool InputSubsystem::GetActionToDo(UserAction action, bool reset, bool checkFocus)
@@ -616,7 +703,9 @@ bool InputSubsystem::GetActionToDo(InputContext ctx, UserAction action, bool res
     const int idx = static_cast<int>(ctx);
     if (idx < 0 || idx >= kNumContexts)
         return false;
-    return QueryProfileActionToDo(GInput, profiles_[idx], action, actionDoneByContext_[idx][action], reset, checkFocus);
+    const bool skipXRStanceClick = xrInput_.active && ctx == InputContext::Infantry;
+    return QueryProfileActionToDo(GInput, xrInput_, profiles_[idx], action, actionDoneByContext_[idx][action], reset,
+                                  checkFocus, skipXRStanceClick);
 }
 
 float InputSubsystem::GetMoveForward(InputContext ctx) const
@@ -717,7 +806,18 @@ bool InputSubsystem::IsMouseLeftDown() const
 }
 bool InputSubsystem::IsMouseRightDown() const
 {
-    return GInput.mouse.right;
+    if (GInput.mouse.right)
+        return true;
+
+    // Let the right stick click act as a held right mouse button while the
+    // map or mission editor is active. The XR cursor already supplies the
+    // pointer position and movement; this exposes the press state to the
+    // existing drag/pan handlers without affecting gameplay bindings.
+    if (!xrInput_.active || (context_ != InputContext::Map && context_ != InputContext::Editor))
+        return false;
+
+    const XRHandInput& rightHand = xrInput_.hands[static_cast<size_t>(XRHand::Right)];
+    return rightHand.active && rightHand.buttons[static_cast<size_t>(XRButton::ThumbstickClick)];
 }
 bool InputSubsystem::IsMouseMiddleDown() const
 {
@@ -791,10 +891,98 @@ bool InputSubsystem::IsBindingActive(UserAction action, InputCode code, bool che
     const InputProfile& profile = GetProfile(context_);
     for (const InputBinding& binding : profile.GetBindingEntries(action))
     {
-        if (binding.code == code && ProfileModifierHeld(GInput, binding.modifier, checkFocus))
+        if (binding.code == code && ProfileModifierHeld(GInput, xrInput_, binding.modifier, checkFocus))
             return true;
     }
     return false;
+}
+
+void InputSubsystem::SetXRInputSource(XRInputSource state)
+{
+    // The right stick press is reserved for smooth or discrete VR stance
+    // control while the local infantry context is active. Emit one discrete
+    // step when the vertical axis crosses its activation threshold, and
+    // re-arm only after the stick returns close to center.
+    xrStanceStep_ = 0;
+    const auto& rightHand = state.hands[static_cast<size_t>(XRHand::Right)];
+    const bool discreteStanceControl = !USER_CONFIG.vrHeadHeightControl && state.active && rightHand.active &&
+                                       context_ == InputContext::Infantry &&
+                                       rightHand.buttons[static_cast<size_t>(XRButton::ThumbstickClick)];
+    if (!discreteStanceControl)
+    {
+        xrStanceFlickLatched_ = false;
+    }
+    else
+    {
+        const float stickY = rightHand.axes[static_cast<size_t>(XRAxis::ThumbstickY)];
+        if (std::fabs(stickY) <= 0.25f)
+        {
+            xrStanceFlickLatched_ = false;
+        }
+        else if (std::fabs(stickY) >= 0.65f && !xrStanceFlickLatched_)
+        {
+            // CWR's normalized stick Y is positive down, so a negative flick
+            // means ManActUp (lying -> crouched -> standing).
+            xrStanceStep_ = stickY < 0.0f ? 1 : -1;
+            xrStanceFlickLatched_ = true;
+        }
+    }
+
+    for (size_t hand = 0; hand < state.hands.size(); ++hand)
+    {
+        for (size_t button = 0; button < state.hands[hand].buttons.size(); ++button)
+        {
+            state.hands[hand].pressed[button] = state.active && state.hands[hand].active &&
+                                               state.hands[hand].buttons[button] &&
+                                               !(xrInput_.active && xrInput_.hands[hand].active &&
+                                                 xrInput_.hands[hand].buttons[button]);
+        }
+        for (size_t axis = 0; axis < state.hands[hand].axes.size(); ++axis)
+        {
+            const float previous = xrInput_.active && xrInput_.hands[hand].active
+                                       ? xrInput_.hands[hand].axes[axis]
+                                       : 0.0f;
+            const float current = state.active && state.hands[hand].active ? state.hands[hand].axes[axis] : 0.0f;
+            if (std::fabs(current) > 0.8f && std::fabs(previous) <= 0.8f)
+                xrAxisBigActive_[hand][axis] = true;
+            xrAxisBigLast_[hand][axis] = current;
+        }
+    }
+    xrInput_ = std::move(state);
+}
+
+int InputSubsystem::ConsumeXRStanceStep()
+{
+    const int step = xrStanceStep_;
+    xrStanceStep_ = 0;
+    return step;
+}
+
+bool InputSubsystem::ConsumeXRButtonPress(int hand, int button)
+{
+    if (hand < 0 || hand >= static_cast<int>(xrInput_.hands.size()) || button < 0 ||
+        button >= static_cast<int>(XRButton::Count))
+        return false;
+    bool pressed = xrInput_.hands[hand].pressed[button];
+    xrInput_.hands[hand].pressed[button] = false;
+    return pressed;
+}
+
+bool InputSubsystem::IsXRButtonDown(int hand, int button) const
+{
+    return hand >= 0 && hand < static_cast<int>(xrInput_.hands.size()) && button >= 0 &&
+           button < static_cast<int>(XRButton::Count) && xrInput_.active && xrInput_.hands[hand].active &&
+           xrInput_.hands[hand].buttons[button];
+}
+
+bool InputSubsystem::ConsumeXRAxisBigActive(int hand, int axis)
+{
+    if (hand < 0 || hand >= static_cast<int>(xrInput_.hands.size()) || axis < 0 ||
+        axis >= static_cast<int>(XRAxis::Count))
+        return false;
+    const bool active = xrAxisBigActive_[hand][axis];
+    xrAxisBigActive_[hand][axis] = false;
+    return active;
 }
 
 void InputSubsystem::ResetLookAroundToggle()
@@ -805,6 +993,10 @@ void InputSubsystem::ResetLookAroundToggle()
 
 bool InputSubsystem::IsMouseTurnActive() const
 {
+    // The OpenXR head pose owns view orientation while in VR. Prevent desktop
+    // mouse activity from selecting the legacy camera-turn path.
+    if (GEngine && GEngine->IsStereoModeRequested())
+        return false;
     if (GInput.lookAroundEnabled)
         return false;
     if (GInput.keyboard.cursorLastActive > GInput.mouse.cursorLastActive)
@@ -983,6 +1175,8 @@ float InputSubsystem::ConsumeCursorDeltaX()
 {
     float val = GInput.cursor.aimDeltaX;
     GInput.cursor.aimDeltaX = 0;
+    if (GEngine && GEngine->IsStereoModeRequested())
+        return 0;
     return val;
 }
 
@@ -990,6 +1184,8 @@ float InputSubsystem::ConsumeCursorDeltaY()
 {
     float val = GInput.cursor.aimDeltaY;
     GInput.cursor.aimDeltaY = 0;
+    if (GEngine && GEngine->IsStereoModeRequested())
+        return 0;
     return val;
 }
 

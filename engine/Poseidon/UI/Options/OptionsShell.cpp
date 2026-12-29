@@ -1,7 +1,9 @@
 #include <Poseidon/UI/Options/OptionsShell.hpp>
 #include <Poseidon/UI/Options/IndexPage.hpp>
 #include <Poseidon/UI/Options/NotebookTheme.hpp>
+#include <Poseidon/UI/Options/VRSettingsPage.hpp>
 
+#include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/resincl.hpp>
 #include <Poseidon/World/World.hpp>
@@ -9,6 +11,9 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 
 #include <SDL3/SDL_keycode.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <utility>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
@@ -26,11 +31,17 @@ namespace Poseidon
 {
 
 OptionsShell::OptionsShell(ControlsContainer* parent, bool enableSimulation, bool credits)
+    : OptionsShell(parent, enableSimulation, credits, std::make_unique<IndexPage>())
+{
+}
+
+OptionsShell::OptionsShell(ControlsContainer* parent, bool enableSimulation, bool credits,
+                           std::unique_ptr<OptionsPage> initialPage)
     : Display(parent), _credits(credits)
 {
     _enableSimulation = enableSimulation;
     Load("RscOptionsShell");
-    PushPage(std::make_unique<IndexPage>());
+    PushPage(initialPage ? std::move(initialPage) : std::make_unique<IndexPage>());
     _langUiCbToken = RegisterLanguageChangedCallback(
         [this]()
         {
@@ -387,6 +398,227 @@ void OptionsShell::Destroy()
     // Interrupt display) — Display::Destroy returns control to the
     // parent.  Esc / Close click route through Exit(IDC_CANCEL) →
     // Destroy → here, which is what DisplayOptions does.
+}
+
+namespace
+{
+constexpr const char* kVrOffOn[] = {"Off", "On"};
+constexpr const char* kVrSmoothSnap[] = {"Smooth", "Snap turn"};
+constexpr const char* kVrSmoothTeleport[] = {"Smooth", "Teleport"};
+constexpr const char* kVrStereoMono[] = {"Stereo", "Mono"};
+constexpr const char* kVrLeftRight[] = {"Left", "Right"};
+constexpr const char* kVrOpticsAim[] = {"Right hand", "Head"};
+
+int DegreeToSlider(float degrees, float minimum, float maximum)
+{
+    if (!std::isfinite(degrees) || maximum <= minimum)
+        return 50;
+    const float normalized = (std::clamp(degrees, minimum, maximum) - minimum) / (maximum - minimum);
+    return std::clamp(static_cast<int>(std::lround(normalized * 100.0f)), 0, 100);
+}
+
+float SliderToDegree(int value, float minimum, float maximum)
+{
+    const float normalized = std::clamp(value, 0, 100) / 100.0f;
+    return minimum + normalized * (maximum - minimum);
+}
+}
+
+const char* VRSettingsPage::TitleText() const
+{
+    return "VR settings";
+}
+
+void VRSettingsPage::OnReshown(OptionsShell& shell)
+{
+    m_provider.SetCloseTexts(LocalizeString("STR_DISP_CLOSE"),
+                             LocalizeString("STR_DISP_MAIN_OPT_CLOSE_DESC"));
+    ScrollListPage::OnReshown(shell);
+}
+
+const char* VRSettingsPage::SettingsProvider::RowLabel(int row) const
+{
+    static constexpr const char* labels[] = {
+        "Movement", "Turning", "Smooth turn speed", "Snap turn angle", "Smooth crouch",
+        "Movement vignette", "Eye rendering", "UI distance", "Fixed foveation", "VR FPS logging",
+        "Desktop mirror", "Desktop mirror eye", "Capture eye screenshots",
+        "Right ctrl pitch offset", "Right ctrl yaw offset", "Right ctrl roll offset", "Black transitions",
+        "Irons/scope aim", "Left stick deadzone", "Right stick deadzone"};
+    return row >= 0 && row < 20 ? labels[row] : "";
+}
+
+const char* VRSettingsPage::SettingsProvider::RowDescription(int row) const
+{
+    static constexpr const char* descriptions[] = {
+        "Smooth movement by default, or collision-checked teleport with the left stick.",
+        "Choose smooth rotation or snap turns on the right stick.",
+        "Smooth right-stick turning speed in degrees per second, from 30 to 240.",
+        "Degrees rotated for each snap turn when snap turning is selected.",
+        "Use the right stick click and vertical movement to smoothly adjust headset height from 0.2 to 2.2 m.",
+        "Radial edge vignette scales with movement; 100% covers about 60% of the eye at full movement.",
+        "Render separate views for both eyes or one centered view.",
+        "Distance in meters for the head-locked game UI.",
+        "Use centered fixed foveation when supported by the headset.",
+        "Write periodic VR frame-rate readings to the game log.",
+        "Show an OpenXR eye view in the desktop window.",
+        "Choose which eye is shown in the desktop window.",
+        "Capture both eye images after entering VR.",
+        "Pitch offset in degrees from the default right-hand calibration; zero keeps the current calibration.",
+        "Yaw offset in degrees from the default right-hand calibration; zero keeps the current calibration.",
+        "Roll offset in degrees from the default right-hand calibration; zero keeps the current calibration.",
+        "Briefly fade to black during snap turns and after choosing a teleport destination.",
+        "Right hand moves and scales the sight overlay toward the barrel, or the head keeps it centered and aligns the barrel.",
+        "Radial deadzone for left thumbstick input, from 0% to 99% in 1% steps.",
+        "Radial deadzone for right thumbstick input, from 0% to 99% in 1% steps."};
+    return row >= 0 && row < 20 ? descriptions[row] : "";
+}
+
+OptionsScrollList::RowDef VRSettingsPage::SettingsProvider::RowFor(int row) const
+{
+    switch (row)
+    {
+        case 0: return {501, kVrSmoothTeleport, 2};
+        case 1: return {511, kVrSmoothSnap, 2};
+        case 2: return {521, nullptr, -1};
+        case 3: return {531, nullptr, -1};
+        case 4: return {541, kVrOffOn, 2};
+        case 5: return {551, nullptr, -1};
+        case 6: return {561, kVrStereoMono, 2};
+        case 7: return {571, nullptr, -1};
+        case 8: return {581, kVrOffOn, 2};
+        case 9: return {591, kVrOffOn, 2};
+        case 10: return {601, kVrOffOn, 2};
+        case 11: return {611, kVrLeftRight, 2};
+        case 12: return {621, kVrOffOn, 2};
+        case 13: return {631, nullptr, -1};
+        case 14: return {641, nullptr, -1};
+        case 15: return {651, nullptr, -1};
+        case 16: return {661, kVrOffOn, 2};
+        case 17: return {671, kVrOpticsAim, 2};
+        case 18: return {681, nullptr, -1};
+        case 19: return {691, nullptr, -1};
+        default: return {-1, nullptr, 0};
+    }
+}
+
+int VRSettingsPage::SettingsProvider::RowValue(int row) const
+{
+    const UserConfig& cfg = USER_CONFIG;
+    switch (row)
+    {
+        case 0: return cfg.vrTeleportMovement ? 1 : 0;
+        case 1: return cfg.vrTurnMode;
+        case 2: return DegreeToSlider(cfg.vrSmoothTurnSpeedDegreesPerSecond, 30.0f, 240.0f);
+        case 3: return DegreeToSlider(cfg.vrSnapTurnAngleDegrees, 15.0f, 90.0f);
+        case 4: return cfg.vrHeadHeightControl ? 1 : 0;
+        case 5: return std::clamp(static_cast<int>(std::lround(cfg.vrVignetteIntensity * 100.0f)), 0, 100);
+        case 6: return cfg.vrMonoscopic ? 1 : 0;
+        case 7:
+            return std::clamp(static_cast<int>(std::lround((cfg.vrHudDistanceMeters - 2.0f) / 18.0f * 100.0f)),
+                              0, 100);
+        case 8: return cfg.vrFixedFoveation ? 1 : 0;
+        case 9: return cfg.vrLogFps ? 1 : 0;
+        case 10: return cfg.vrMirrorEnabled ? 1 : 0;
+        case 11: return cfg.vrMirrorEye;
+        case 12: return cfg.vrCaptureEyeScreenshots ? 1 : 0;
+        case 13: return DegreeToSlider(cfg.vrRightControllerPitchDegrees, -180.0f, 180.0f);
+        case 14: return DegreeToSlider(cfg.vrRightControllerYawDegrees, -180.0f, 180.0f);
+        case 15: return DegreeToSlider(cfg.vrRightControllerRollDegrees, -180.0f, 180.0f);
+        case 16: return cfg.vrTransitionFrames ? 1 : 0;
+        case 17: return cfg.vrOpticsAimMode;
+        case 18: return std::clamp(cfg.vrLeftThumbstickDeadzonePercent, 0, 99);
+        case 19: return std::clamp(cfg.vrRightThumbstickDeadzonePercent, 0, 99);
+        default: return 0;
+    }
+}
+
+void VRSettingsPage::SettingsProvider::SetRowValue(int row, int value)
+{
+    UserConfig& cfg = USER_CONFIG;
+    switch (row)
+    {
+        case 0: cfg.vrTeleportMovement = value != 0; break;
+        case 1: cfg.vrTurnMode = std::clamp(value, 0, 1); break;
+        case 2: cfg.vrSmoothTurnSpeedDegreesPerSecond = SliderToDegree(value, 30.0f, 240.0f); break;
+        case 3: cfg.vrSnapTurnAngleDegrees = SliderToDegree(value, 15.0f, 90.0f); break;
+        case 4: cfg.vrHeadHeightControl = value != 0; break;
+        case 5: cfg.vrVignetteIntensity = std::clamp(value, 0, 100) / 100.0f; break;
+        case 6: cfg.vrMonoscopic = value != 0; break;
+        case 7:
+        {
+            const int stepped = std::clamp(static_cast<int>(std::lround(value / 5.0)) * 5, 0, 100);
+            cfg.vrHudDistanceMeters = 2.0f + (stepped / 100.0f) * 18.0f;
+            break;
+        }
+        case 8: cfg.vrFixedFoveation = value != 0; break;
+        case 9: cfg.vrLogFps = value != 0; break;
+        case 10: cfg.vrMirrorEnabled = value != 0; break;
+        case 11: cfg.vrMirrorEye = std::clamp(value, 0, 1); break;
+        case 12: cfg.vrCaptureEyeScreenshots = value != 0; break;
+        case 13: cfg.vrRightControllerPitchDegrees = SliderToDegree(value, -180.0f, 180.0f); break;
+        case 14: cfg.vrRightControllerYawDegrees = SliderToDegree(value, -180.0f, 180.0f); break;
+        case 15: cfg.vrRightControllerRollDegrees = SliderToDegree(value, -180.0f, 180.0f); break;
+        case 16: cfg.vrTransitionFrames = value != 0; break;
+        case 17: cfg.vrOpticsAimMode = std::clamp(value, 0, 1); break;
+        case 18: cfg.vrLeftThumbstickDeadzonePercent = std::clamp(value, 0, 99); break;
+        case 19: cfg.vrRightThumbstickDeadzonePercent = std::clamp(value, 0, 99); break;
+        default: return;
+    }
+    cfg.SaveVRSettings();
+}
+
+OptionsScrollList::Kind VRSettingsPage::SettingsProvider::RowKind(int row) const
+{
+    if (row == 2 || row == 3 || row == 5 || row == 7 || (row >= 13 && row <= 15) || row == 18 || row == 19)
+        return OptionsScrollList::KindSlider;
+    if (row == 0 || row == 1 || row == 6 || row == 11 || row == 17)
+        return OptionsScrollList::KindStepper;
+    return OptionsScrollList::KindBoolean;
+}
+
+const char* VRSettingsPage::SettingsProvider::SliderValueText(int row) const
+{
+    char text[32]{};
+    int textSlot = -1;
+    if (row == 5)
+    {
+        std::snprintf(text, sizeof(text), "%d%%", RowValue(row));
+        textSlot = 0;
+    }
+    else if (row == 7)
+    {
+        std::snprintf(text, sizeof(text), "%.1f m", USER_CONFIG.vrHudDistanceMeters);
+        textSlot = 1;
+    }
+    else if (row >= 13 && row <= 15)
+    {
+        const float value = row == 13 ? USER_CONFIG.vrRightControllerPitchDegrees
+                           : row == 14 ? USER_CONFIG.vrRightControllerYawDegrees
+                                       : USER_CONFIG.vrRightControllerRollDegrees;
+        std::snprintf(text, sizeof(text), "%+.0f deg", value);
+        textSlot = row - 11;
+    }
+    else if (row == 3)
+    {
+        std::snprintf(text, sizeof(text), "%.0f deg", USER_CONFIG.vrSnapTurnAngleDegrees);
+    }
+    else if (row == 2)
+    {
+        std::snprintf(text, sizeof(text), "%.0f deg/s", USER_CONFIG.vrSmoothTurnSpeedDegreesPerSecond);
+    }
+    else if (row == 18 || row == 19)
+    {
+        std::snprintf(text, sizeof(text), "%d%%", RowValue(row));
+        textSlot = row - 11;
+    }
+    else
+        return nullptr;
+    if (row == 3)
+        textSlot = 5;
+    else if (row == 2)
+        textSlot = 6;
+    m_sliderText[textSlot] = text;
+    return m_sliderText[textSlot].c_str();
 }
 
 } // namespace Poseidon

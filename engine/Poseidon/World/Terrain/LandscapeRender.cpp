@@ -1434,7 +1434,12 @@ void Landscape::DrawGroundInstanced(const LandBegEnd& bigRect, Scene& scene)
             float halfY = (maxY - minY) * 0.5f;
             seg.radius = sqrtf(halfSegment * halfSegment * 2.0f + halfY * halfY) + _landGrid;
 
-            if (cam->IsClipped(seg.center, seg.radius, 1))
+            // The stereo frustum is asymmetric and can extend well outside
+            // the flat game's guard planes. Keep every terrain segment in
+            // the already bounded per-eye rectangle for VR; the old sphere
+            // test can otherwise reject an edge segment and expose the clear
+            // color as a white-looking terrain hole during head turns.
+            if (!GEngine->IsStereoRendering() && cam->IsClipped(seg.center, seg.radius, 1))
             {
                 continue;
             }
@@ -1463,6 +1468,27 @@ void Landscape::DrawGroundInstanced(const LandBegEnd& bigRect, Scene& scene)
         s.cellZ = seg.zBeg;
         s.lightSet = seg.lightSet;
         g_segInstances.push_back(s);
+    }
+
+    if (GEngine->IsStereoRendering() && GEngine->IsStereoEyeScreenshotCapturePending())
+    {
+        int segXMin = 0, segXMax = 0, segZMin = 0, segZMax = 0;
+        if (!g_visibleSegments.empty())
+        {
+            segXMin = segXMax = g_visibleSegments.front().xBeg;
+            segZMin = segZMax = g_visibleSegments.front().zBeg;
+            for (const VisibleSegment& segment : g_visibleSegments)
+            {
+                segXMin = std::min(segXMin, segment.xBeg);
+                segXMax = std::max(segXMax, segment.xBeg);
+                segZMin = std::min(segZMin, segment.zBeg);
+                segZMax = std::max(segZMax, segment.zBeg);
+            }
+        }
+        LOG_INFO(World,
+                 "OpenXR terrain coverage: bounded cells x=[{},{}), z=[{},{}), drawn segments={} x=[{},{}] z=[{},{}], segmentSize={}, landGrid={:.6f}",
+                 bigRect.xBeg, bigRect.xEnd, bigRect.zBeg, bigRect.zEnd, g_visibleSegments.size(), segXMin,
+                 segXMax, segZMin, segZMax, LandSegmentSize, _landGrid);
     }
 
     if (g_segInstances.empty())
@@ -1832,7 +1858,9 @@ void Landscape::CalculBoundingRect(LandBegEnd& res, const Camera& camera, float 
 {
     Point3 corner[8];
     float cLeftFar = camera.Left() * dist;
+    float cRightFar = camera.Right() * dist;
     float cTopFar = camera.Top() * dist;
+    float cBottomFar = camera.Bottom() * dist;
     float cFar = dist;
 
     Matrix4Val invView = camera.Transform();
@@ -1841,10 +1869,10 @@ void Landscape::CalculBoundingRect(LandBegEnd& res, const Camera& camera, float 
     //  middle point
     corner[0] = camera.Position();
     corner[1].SetFastTransform(invView, Point3(0, 0, cFar));
-    corner[2].SetFastTransform(invView, Vector3(-cLeftFar, -cTopFar, cFar));
-    corner[3].SetFastTransform(invView, Vector3(+cLeftFar, -cTopFar, cFar));
+    corner[2].SetFastTransform(invView, Vector3(-cLeftFar, -cBottomFar, cFar));
+    corner[3].SetFastTransform(invView, Vector3(+cRightFar, -cBottomFar, cFar));
     corner[4].SetFastTransform(invView, Vector3(-cLeftFar, +cTopFar, cFar));
-    corner[5].SetFastTransform(invView, Vector3(+cLeftFar, +cTopFar, cFar));
+    corner[5].SetFastTransform(invView, Vector3(+cRightFar, +cTopFar, cFar));
 
     Coord xMin, xMax, zMin, zMax;
     // always include camera position
@@ -2111,6 +2139,15 @@ void Landscape::Draw(Scene& scene)
     begEnd.zBeg &= ~(LandSegmentSize - 1);
     begEnd.xEnd = (begEnd.xEnd + (LandSegmentSize - 1)) & ~(LandSegmentSize - 1);
     begEnd.zEnd = (begEnd.zEnd + (LandSegmentSize - 1)) & ~(LandSegmentSize - 1);
+    if (GEngine && GEngine->IsStereoRendering() && GEngine->IsStereoEyeScreenshotCapturePending())
+    {
+        const Camera& camera = *scene.GetCamera();
+        const Vector3 position = camera.Position();
+        LOG_INFO(World,
+                 "OpenXR terrain frustum bounds: camera P=({:.4f},{:.4f},{:.4f}) far={:.1f} fov L/R/U/D=({:.5f},{:.5f},{:.5f},{:.5f}) grid={:.6f} cells x=[{},{}), z=[{},{})",
+                 position.X(), position.Y(), position.Z(), scene.GetFogMaxRange(), camera.Left(), camera.Right(),
+                 camera.Top(), camera.Bottom(), _landGrid, begEnd.xBeg, begEnd.xEnd, begEnd.zBeg, begEnd.zEnd);
+    }
     // detect overflow
     // limits correspond to 13000 km
     // any larger coordinates must mean some kind of error

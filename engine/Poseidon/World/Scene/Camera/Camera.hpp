@@ -23,7 +23,9 @@ class Camera: public FrameBase
 	Matrix3 _camNormalTrans;
 	Matrix4 _camInvTrans;
 
-	Coord _cNear,_cFar,_cLeft,_cTop; // perspective parameters
+	Coord _cNear,_cFar,_cLeft,_cTop; // left/up perspective tangents
+	Coord _cRight,_cBottom; // right/down tangents (equal to left/top for centered views)
+	bool _useFullViewport = false;
 	Coord _invCTop,_invCLeft;
 
 	Coord _cAddNear,_cAddFar; // additional clipping planes
@@ -58,6 +60,10 @@ class Camera: public FrameBase
 	(
 		Coord cNear, Coord cFar, Coord cLeft, Coord cTop
 	);
+	// Off-center perspective used by stereo eye views. Inputs are positive
+	// tangent extents for left/right/up/down, in the engine's +Z-forward basis.
+	void SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
+	                             bool fullViewport = true);
 	// Perspective from a view FOV with the engine's aspect applied —
 	// the one place aspect enters the camera (left = fov * leftFOV,
 	// top = fov * topFOV from the engine's AspectSettings).
@@ -74,9 +80,19 @@ class Camera: public FrameBase
 	Coord Near() const {return _cNear;}
 	Coord Far() const {return _cFar;}
 	Coord Left() const {return _cLeft;}
+	Coord Right() const {return _cRight;}
 	Coord Top() const {return _cTop;}
+	Coord Bottom() const {return _cBottom;}
 	Coord InvTop() const {return _invCTop;}
 	Coord InvLeft() const {return _invCLeft;}
+	// Project a camera-space point to normalized viewport coordinates using
+	// this camera's actual (possibly off-center) frustum.
+	void ProjectToScreen(Vector3Val point, float& x, float& y) const
+	{
+		const float invZ = 1.0f / point.Z();
+		x = (point.X() * invZ + _cLeft) / (_cLeft + _cRight);
+		y = (_cTop - point.Y() * invZ) / (_cTop + _cBottom);
+	}
 	Coord ClipNear() const {return _cNear;}
 	Coord ClipFar() const {return _cFar;}
 

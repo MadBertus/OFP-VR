@@ -98,6 +98,14 @@ void ConvertProjectionMatrix(GfxMatrix& mat, Matrix4Val src, float zBias)
     mat._33 = c;
     mat._34 = 1;
 
+    // Keep the projection center offset. In a row-vector perspective matrix
+    // the asymmetric x/y terms belong in row 3 so they are multiplied by view
+    // depth before perspective division. Row 4 is affine translation and
+    // would instead add a constant independent of depth, warping off-center
+    // stereo views (OpenXR eye frusta are asymmetric) relative to the terrain.
+    // Symmetric desktop cameras supply zeros here.
+    mat._31 = src.Position()[0];
+    mat._32 = src.Position()[1];
     mat._41 = 0;
     mat._42 = 0;
     mat._43 = d;

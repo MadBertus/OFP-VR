@@ -505,7 +505,7 @@ void Scene::DrawRain()
     }
 }
 
-void Scene::ObjectsDrawn()
+void Scene::ObjectsDrawn(bool clearActiveLights)
 {
     // release all references
     DrawRain();
@@ -517,7 +517,28 @@ void Scene::ObjectsDrawn()
     // keep drawObjects for next frame
 
     DrawFlares();
-    _aLights.Resize(0);
+    if (_stereoLodReferenceValid && _stereoLodUpdateQuality && !clearActiveLights)
+    {
+        // The second eye reuses the LODs selected for this frame's first eye.
+        // Objects clipped out of eye zero are left uncached so eye one can
+        // select a level for its own visible set.
+        for (int i = 0; i < _drawObjects.Size(); ++i)
+        {
+            SortObject* object = _drawObjects[i];
+            object->stereoFrameLodValid = object->forceDrawLOD != LOD_INVISIBLE &&
+                                          (object->drawLOD != LOD_INVISIBLE ||
+                                           object->shadowLOD != LOD_INVISIBLE);
+            if (object->stereoFrameLodValid)
+            {
+                object->stereoFrameDrawLOD = object->drawLOD;
+                object->stereoFrameShadowLOD = object->shadowLOD;
+            }
+        }
+    }
+    if (clearActiveLights)
+    {
+        _aLights.Resize(0);
+    }
 }
 
 int Scene::LevelFromDistance2(LODShape* shape, float distance2, float oScale, Vector3Par direction,
@@ -525,7 +546,7 @@ int Scene::LevelFromDistance2(LODShape* shape, float distance2, float oScale, Ve
 {
     // if pixel size is lower than 2, object can be considered invisible
     // size in pixels is
-    float scale = GetCamera()->Left();
+    float scale = _stereoLodReferenceValid ? _stereoLodReferenceScale : GetCamera()->Left();
     float diameter = shape->BoundingSphere() * 2 * oScale;
 
     if (distance2 > Square(ENGINE_CONFIG.objectsZ))
@@ -558,7 +579,7 @@ int Scene::LevelShadowFromDistance2(LODShape* shape, float distance2, float oSca
 {
     distance2 *= 8;
 
-    float scale = GetCamera()->Left();
+    float scale = _stereoLodReferenceValid ? _stereoLodReferenceScale : GetCamera()->Left();
     float diameter = shape->BoundingSphere() * 2 * oScale;
 
     float pixelLimit = 0.25;
@@ -698,6 +719,10 @@ int Scene::AdjustComplexity(SortObjectList& objs)
         {
             oi->drawLOD = oi->forceDrawLOD;
         }
+        else if (_stereoLodReferenceValid && !_stereoLodUpdateQuality && oi->stereoFrameLodValid)
+        {
+            oi->drawLOD = oi->stereoFrameDrawLOD;
+        }
         else
         {
             int drawLevel =
@@ -784,7 +809,11 @@ int Scene::AdjustShadowComplexity(SortObjectList& objs)
         {
             continue;
         }
-        if (!(shape->Special() & NoShadow) && oi->distance2 < Square(_shadowFogMaxRange) && shadowFactorI >= 12 &&
+        if (_stereoLodReferenceValid && !_stereoLodUpdateQuality && oi->stereoFrameLodValid)
+        {
+            oi->shadowLOD = oi->stereoFrameShadowLOD;
+        }
+        else if (!(shape->Special() & NoShadow) && oi->distance2 < Square(_shadowFogMaxRange) && shadowFactorI >= 12 &&
             obj->CastShadow())
         {
             int level = LevelShadowFromDistance2(shape, oi->distance2, obj->Scale(), obj->Direction(),
@@ -910,6 +939,16 @@ static bool FarEnoughForOcclusion(const SortObject* oi)
 
 void Scene::AdjustComplexity()
 {
+    // Both eyes use the same projected-size scale. Only the first eye may
+    // adapt the frame-rate quality budget; the second eye reuses that exact
+    // budget so stereo LODs cannot diverge within a frame.
+    if (_stereoLodReferenceValid && !_stereoLodUpdateQuality)
+    {
+        AdjustComplexity(_drawObjects);
+        AdjustShadowComplexity(_drawObjects);
+        return;
+    }
+
     // Benchmark aid: POSEIDON_LOD_FIX freezes the adaptive detail scaler so per-frame
     // draw-call and buffer-upload counts are reproducible. A positive numeric value pins
     // _lodInvWidth directly (clamped to the quality band); any other value pins to the

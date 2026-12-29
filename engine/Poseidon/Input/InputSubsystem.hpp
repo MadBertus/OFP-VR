@@ -6,6 +6,7 @@
 #include <Poseidon/Input/InputProfile.hpp>
 #include <Poseidon/Input/MouseTuning.hpp>
 #include <Poseidon/Input/UserAction.hpp>
+#include <Poseidon/VR/XRInputSource.hpp>
 #include <SDL3/SDL_scancode.h>
 #include <array>
 #include <Poseidon/Foundation/Containers/Array.hpp>
@@ -238,6 +239,13 @@ class InputSubsystem
     InputProfile& GetProfile(InputContext ctx);
     const InputProfile& GetProfile(InputContext ctx) const;
     bool IsBindingActive(UserAction action, InputCode code, bool checkFocus = true) const;
+    void SetXRInputSource(XRInputSource state);
+    const XRInputSource& GetXRInputSource() const { return xrInput_; }
+    void SetXRActionMenuActive(bool active) { xrActionMenuActive_ = active; }
+    bool ConsumeXRButtonPress(int hand, int button);
+    bool IsXRButtonDown(int hand, int button) const;
+    bool ConsumeXRAxisBigActive(int hand, int axis);
+    int ConsumeXRStanceStep();
 
   private:
     InputSubsystem();
@@ -261,6 +269,12 @@ class InputSubsystem
     static constexpr int kNumContexts = static_cast<int>(InputContext::Count);
     std::array<InputProfile, kNumContexts> profiles_;
     std::array<std::array<bool, UAN>, kNumContexts> actionDoneByContext_ = {};
+    XRInputSource xrInput_{};
+    bool xrActionMenuActive_ = false;
+    int xrStanceStep_ = 0;
+    bool xrStanceFlickLatched_ = false;
+    float xrAxisBigLast_[2][static_cast<unsigned>(XRAxis::Count)]{};
+    bool xrAxisBigActive_[2][static_cast<unsigned>(XRAxis::Count)]{};
 
     // Synthetic harness input (see above).  N_JOYSTICK_BUTTONS and
     // N_JOYSTICK_POV are in GamepadState.hpp / KeyInput.hpp which are

@@ -2286,21 +2286,16 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     const MagazineType* mType = magazine ? magazine->_type : nullptr;
     const WeaponModeType* mode = nullptr;
     bool continuous = muzzle ? muzzle->_soundContinuous : false;
-    bool noSound = false;
     if (mType && slot._mode >= 0 && slot._mode < mType->_modes.Size())
     {
         mode = mType->_modes[slot._mode];
         sound = &mode->_sound;
         continuous = mode->_soundContinuous;
-        // sound only on first shot in burst
-        if (magazine->_burstLeft > 0)
-        {
-            noSound = true;
-        }
     }
 
-    // play sound
-    if (sound->name.GetLength() > 0 && !noSound)
+    // Like FP, restart/update the muzzle sound for each fired round, including
+    // every round in a burst. The cached wave below keeps this to one source.
+    if (sound->name.GetLength() > 0)
     {
         float rndFreq = 1;
         float volume = sound->vol;

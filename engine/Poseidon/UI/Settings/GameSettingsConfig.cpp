@@ -22,6 +22,8 @@
 #include <Poseidon/IO/Filesystem/Utf8Paths.hpp>
 
 #include <cstdlib>
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 
 namespace Poseidon
@@ -43,6 +45,12 @@ std::string& SelectedVoiceLanguageStorage()
 {
     static std::string language = "English";
     return language;
+}
+
+std::string& AimingEyeStorage()
+{
+    static std::string eye = "right";
+    return eye;
 }
 
 float& SelectedPreferredViewDistanceStorage()
@@ -113,6 +121,7 @@ void ApplyToRuntime(const GameSettingsConfig& cfg)
     ENGINE_CONFIG.blood = cfg.blood;
     SelectedPreferredViewDistanceStorage() = ClampPreferredViewDistance(cfg.preferredViewDistance);
     RespectMissionViewDistanceStorage() = cfg.respectMissionViewDistance;
+    AimingEyeStorage() = cfg.aimingEye;
     if (GScene)
         GScene->SetPreferredViewDistance(SelectedPreferredViewDistanceStorage());
 }
@@ -141,6 +150,7 @@ void GameSettingsConfig::LoadDefaults(const Environment& env)
     textLanguage = CfgLib::NormalizeSupportedLanguage(env.DetectSystemLanguage());
     voiceLanguage = textLanguage;
     activeProfile.clear();
+    aimingEye = "right";
     blood = true;
     preferredViewDistance = 900.0f;
     respectMissionViewDistance = true;
@@ -178,6 +188,17 @@ bool GameSettingsConfig::Normalize(const Environment& env)
         changed = true;
     }
 
+    std::string normalizedAimingEye = aimingEye;
+    std::transform(normalizedAimingEye.begin(), normalizedAimingEye.end(), normalizedAimingEye.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (normalizedAimingEye != "left" && normalizedAimingEye != "right")
+        normalizedAimingEye = "right";
+    if (normalizedAimingEye != aimingEye)
+    {
+        aimingEye = normalizedAimingEye;
+        changed = true;
+    }
+
     return changed;
 }
 
@@ -196,6 +217,8 @@ bool GameSettingsConfig::Load(const std::string& path)
         voiceLanguage = ((RString)*entry).Data();
     if (auto* entry = cfg.FindEntry("activeProfile"))
         activeProfile = ((RString)*entry).Data();
+    if (auto* entry = cfg.FindEntry("aiming_eye"))
+        aimingEye = ((RString)*entry).Data();
     if (auto* entry = cfg.FindEntry("blood"))
         blood = (bool)*entry;
     if (auto* entry = cfg.FindEntry("preferredViewDistance"))
@@ -212,6 +235,7 @@ bool GameSettingsConfig::Save(const std::string& path) const
     cfg.Add("textLanguage", RString(textLanguage.c_str()));
     cfg.Add("voiceLanguage", RString(voiceLanguage.c_str()));
     cfg.Add("activeProfile", RString(activeProfile.c_str()));
+    cfg.Add("aiming_eye", RString(aimingEye.c_str()));
     cfg.Add("blood", blood);
     cfg.Add("preferredViewDistance", preferredViewDistance);
     cfg.Add("respectMissionViewDistance", respectMissionViewDistance);
@@ -349,6 +373,11 @@ void SetSelectedPreferredViewDistance(float distance)
 bool GetRespectMissionViewDistance()
 {
     return RespectMissionViewDistanceStorage();
+}
+
+const std::string& GetAimingEye()
+{
+    return AimingEyeStorage();
 }
 
 void SetRespectMissionViewDistance(bool enabled)

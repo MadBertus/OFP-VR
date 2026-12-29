@@ -1,6 +1,9 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
@@ -478,6 +481,16 @@ Vector3 Man::GetWeaponRelDirection(int weapon) const
             Vector3Val dir = muzzle->_muzzleDir;
 
             Matrix4Val animTrans = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
+            if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
+                GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
+                GScene->GetCamera())
+            {
+                // Head-based optics temporarily use the HMD direction for the
+                // actual fire ray, matching the centered overlay. The tracked
+                // hand pose resumes as soon as the optics mode is disabled.
+                return DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized();
+            }
             return animTrans.Rotate(dir);
         }
         // check for hand grenades
@@ -628,6 +641,16 @@ Vector3 Man::GetWeaponPoint(int weapon) const
 
             const MuzzleType* muzzle = GetMagazineSlot(weapon)._muzzle;
             Vector3Val pos = muzzle->_muzzlePos;
+
+            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
+            if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
+                GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
+                GScene->GetCamera())
+            {
+                animTrans.SetDirectionAndUp(
+                    DirectionWorldToModel(GScene->GetCamera()->Direction()).Normalized(),
+                    DirectionWorldToModel(GScene->GetCamera()->DirectionUp()).Normalized());
+            }
 
             return animTrans.FastTransform(pos);
         }

@@ -166,6 +166,9 @@ public:
         virtual const char* BindingPrimary(int /*row*/) const { return ""; }
         virtual const char* BindingAlt    (int /*row*/) const { return ""; }
         virtual const char* SliderValueText(int /*row*/) const { return nullptr; }
+        // Most legacy sliders move in five-point increments; calibration
+        // controls can request finer per-row steps without changing others.
+        virtual int SliderStep(int /*row*/) const { return 5; }
         virtual bool BindingUsesChevronUi(int /*row*/) const { return false; }
 
         // Invoked when the user activates a Binding row's primary
@@ -254,6 +257,8 @@ public:
 		    { return IsCloseRow(row) ? "" : m_base.BindingAlt(row); }
 		const char* SliderValueText(int row) const override
 		    { return IsCloseRow(row) ? nullptr : m_base.SliderValueText(row); }
+        int SliderStep(int row) const override
+            { return IsCloseRow(row) ? 5 : m_base.SliderStep(row); }
 		void OnBindingClicked(int row, int slot, Display& host) override
 		    { if (!IsCloseRow(row)) m_base.OnBindingClicked(row, slot, host); }
 		void OnBindingCleared(int row, int slot) override

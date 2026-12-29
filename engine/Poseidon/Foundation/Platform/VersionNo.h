@@ -2,13 +2,15 @@
 #define APP_VERSION_MINOR 05
 #define APP_VERSION_TEXT "3.05"
 
-#if _GALATEA
-#define APP_NAME				"Galatea"
-#define APP_NAME_SHORT	"Galatea"
-#else
-#define APP_NAME				"Arma: Cold War Assault - Remastered CE"
-#define APP_NAME_SHORT	"CWR-CE"
-#endif
+// Keep the CWR-CE engine/data version for compatibility checks. OFP-VR has a
+// separate release sequence so fork releases do not change the base version.
+#define OFP_VR_VERSION_MAJOR 0
+#define OFP_VR_VERSION_MINOR 100
+#define OFP_VR_VERSION_STAGE "Alpha"
+#define OFP_VR_VERSION_TEXT "0.100 Alpha"
+
+#define APP_NAME "OFP-VR"
+#define APP_NAME_SHORT "OFP-VR"
 
 #define APP_VERSION_NUM	APP_VERSION_MAJOR*100+APP_VERSION_MINOR
 

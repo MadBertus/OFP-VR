@@ -17,6 +17,8 @@
 
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <memory>
+#include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,23 @@
 
 namespace Poseidon
 {
+
+struct XRInputSource;
+struct ControllerUiScene;
+
+// Optional head-mounted stereo view supplied by a graphics backend. `pose`
+// is an eye transform relative to the application camera in the engine's own
+// +Z-forward coordinate basis. Frustum values are positive tangent extents.
+struct StereoEyeView
+{
+    Matrix4 pose = MIdentity;
+    float left = 1.0f;
+    float right = 1.0f;
+    float up = 1.0f;
+    float down = 1.0f;
+    int width = 0;
+    int height = 0;
+};
 
 // Per-frame draw-call counter — incremented at the GL emission seams,
 // consumed + reset by World::Simulate's FrameProfiler EndFrame.
@@ -294,6 +313,9 @@ class Engine : public IGraphicsEngine
     float _avgBrightness; // average screen brightness
     bool _nightVision;
     bool _multitexturing;
+    // Per-call width used by DrawLine3D's legacy projected-line path. The
+    // default preserves old callers; VR pointers can request a wider ray.
+    float _drawLine3DWidthPixels = 3.0f;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
     int _showFps;
     AspectSettings _aspectSettings;
@@ -427,6 +449,27 @@ class Engine : public IGraphicsEngine
     virtual void FinishDraw();                                                     // End scene
     virtual void DrawTestPattern(const char* /*name*/) {} // Harness-only: draw named test pattern
     virtual void NextFrame();                             // swap frames - get ready for next frame
+    // Optional stereo hooks. Backends without an HMD keep the default flat path.
+    virtual bool BeginStereoFrame(std::array<StereoEyeView, 2>&) { return false; }
+    virtual bool BeginStereoEye(size_t) { return false; }
+    virtual bool IsStereoRendering() const { return false; }
+    virtual bool IsStereoModeRequested() const { return false; }
+    virtual bool IsStereoEyeScreenshotCapturePending() const { return false; }
+    virtual void EndStereoEye(size_t) {}
+    virtual void DrawVRControllerModels(const Matrix4&, const XRInputSource&, const ControllerUiScene&) {}
+    virtual void EndStereoFrame() {}
+    // Temporarily route screen-space content to the full tracked eye view
+    // instead of the smaller head-locked legacy UI plane.
+    virtual void SetXRHeadLockedOverlay(bool) {}
+    // Apply a normalized NDC offset and uniform scale to the next full-eye
+    // screen-space overlay while SetXRHeadLockedOverlay(true) is active.
+    virtual void SetXRHeadLockedOverlayTransform(float, float, float) {}
+    virtual bool ToggleStereoMode() { return false; }
+    // Queue one full-resolution left/right OpenXR eye capture for the next
+    // rendered stereo frame. Returns false when stereo mode is inactive.
+    virtual bool QueueStereoEyeScreenshotCapture() { return false; }
+    virtual void UpdateXRInput() {}
+    virtual void SetXRHaptics(float, float, float) {}
     virtual bool InitDrawDone() { return true; }
     void Pause() override = 0;   // stop and prepare everything for GDI
     void Restore() override = 0; // restore after minimized - before app goes to fullscreen
@@ -740,7 +783,7 @@ class Engine : public IGraphicsEngine
     // 3D texture drawing
     void Draw3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags clip, PackedColor color, int spec,
                 Texture* tex, float x1c = 0, float y1c = 0, float x2c = 1, float y2c = 1);
-    void DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec);
+    void DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec, float widthPixels = 3.0f);
 
     // text drawing
     Font* LoadFont(FontID id);

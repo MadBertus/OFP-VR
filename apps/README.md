@@ -25,7 +25,7 @@ Python package that uses the `PoseidonFormats` shared library.
 
 | Target | Output | Type | Notes |
 | --- | --- | --- | --- |
-| `PoseidonGame` | `PoseidonGame` | GUI | Main game client. |
+| `PoseidonGame` | `OFP-VR` | GUI | Main OFP-VR game client. The logical target name remains stable for engine and deploy wiring. |
 | `PoseidonGameDemo` | `PoseidonGameDemo` | GUI | Demo package client. |
 | `PoseidonServer` | `PoseidonServer` | Console | Dedicated server. |
 | `PoseidonTools` | `PoseidonTools` | Console | Asset, PBO, image, sound, scan, and model utilities. |

@@ -15,7 +15,9 @@ namespace Poseidon
 {
 namespace
 {
-constexpr int kContextControlsVersion = 5;
+constexpr int kContextControlsVersion = 8;
+constexpr int kXRLeft = 0;
+constexpr int kXRRight = 1;
 constexpr int kGamepadButtonA = 0;
 constexpr int kGamepadButtonB = 1;
 constexpr int kGamepadButtonX = 2;
@@ -120,6 +122,76 @@ void BindPov(InputProfile& profile, UserAction action, int pov, InputCode modifi
     profile.Bind(action, InputBinding(InputCode::GamepadPov(pov), modifier));
 }
 
+void BindXRButton(InputProfile& profile, UserAction action, int hand, XRButton button)
+{
+    const InputCode code = InputCode::XRBtn(hand, static_cast<int>(button));
+    if (!profile.HasBinding(action, code))
+        profile.Bind(action, code);
+}
+
+void BindXRAxis(InputProfile& profile, UserAction action, int hand, XRAxis axis, float scale)
+{
+    const InputBinding binding(InputCode::XRAx(hand, static_cast<int>(axis)), InputCode{}, ActivationMode::OnHold,
+                               scale);
+    if (!profile.HasBinding(action, binding))
+        profile.Bind(action, binding);
+}
+
+void RemoveXRBindings(InputProfile& profile, UserAction action)
+{
+    // Keep an old VR-only night-vision binding from surviving the new defaults,
+    // while preserving keyboard and physical gamepad bindings for the action.
+    const auto bindings = profile.GetBindingEntries(action);
+    for (const InputBinding& binding : bindings)
+    {
+        const InputDevice device = binding.code.device();
+        if (device == InputDevice::XRButton || device == InputDevice::XRAxis)
+            profile.Unbind(action, binding);
+    }
+}
+
+// OpenXR defaults use the right trigger/select for fire, right A for optics,
+// right B for Person View, and left X/Y for Reload/Weapon Toggle.
+void ApplyXRCombatDefaults(InputProfile& profile)
+{
+    RemoveXRBindings(profile, UAAction);
+    RemoveXRBindings(profile, UAOptics);
+    BindXRButton(profile, UAFire, kXRRight, XRButton::Select);
+    BindXRButton(profile, UAOptics, kXRRight, XRButton::Primary);
+    BindXRButton(profile, UAPersonView, kXRRight, XRButton::Secondary);
+    BindXRButton(profile, UAReloadMagazine, kXRLeft, XRButton::Primary);
+    BindXRButton(profile, UAToggleWeapons, kXRLeft, XRButton::Secondary);
+}
+
+void ApplyXRInfantryDefaults(InputProfile& profile)
+{
+    BindXRAxis(profile, UAMoveForward, kXRLeft, XRAxis::ThumbstickY, -1.0f);
+    BindXRAxis(profile, UAMoveBack, kXRLeft, XRAxis::ThumbstickY, 1.0f);
+    BindXRAxis(profile, UAMoveLeft, kXRLeft, XRAxis::ThumbstickX, -1.0f);
+    BindXRAxis(profile, UAMoveRight, kXRLeft, XRAxis::ThumbstickX, 1.0f);
+    BindXRAxis(profile, UAAimUp, kXRRight, XRAxis::ThumbstickY, -1.0f);
+    BindXRAxis(profile, UAAimDown, kXRRight, XRAxis::ThumbstickY, 1.0f);
+    BindXRAxis(profile, UAAimLeft, kXRRight, XRAxis::ThumbstickX, -1.0f);
+    BindXRAxis(profile, UAAimRight, kXRRight, XRAxis::ThumbstickX, 1.0f);
+}
+
+void ApplyXRDriverDefaults(InputProfile& profile)
+{
+    BindXRAxis(profile, UAMoveForward, kXRRight, XRAxis::Trigger, 1.0f);
+    BindXRAxis(profile, UAMoveBack, kXRLeft, XRAxis::Trigger, 1.0f);
+    BindXRAxis(profile, UATurnLeft, kXRLeft, XRAxis::ThumbstickX, -1.0f);
+    BindXRAxis(profile, UATurnRight, kXRLeft, XRAxis::ThumbstickX, 1.0f);
+}
+
+void ApplyXRContextDefaults(InputContext ctx, InputProfile& profile)
+{
+    ApplyXRCombatDefaults(profile);
+    if (ctx == InputContext::Infantry)
+        ApplyXRInfantryDefaults(profile);
+    else if (ctx == InputContext::CarDriver || ctx == InputContext::TankDriver || ctx == InputContext::ShipDriver)
+        ApplyXRDriverDefaults(profile);
+}
+
 void ApplyCommonGamepadDefaults(InputProfile& profile)
 {
     BindPov(profile, UAPrevAction, kGamepadPovUp);
@@ -189,6 +261,7 @@ void ApplyDriverGamepadDefaults(InputProfile& profile)
 void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
 {
     ApplyCommonGamepadDefaults(profile);
+    ApplyXRContextDefaults(ctx, profile);
 
     switch (ctx)
     {
@@ -197,6 +270,11 @@ void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
             ApplyFreelookDefaults(profile);
             break;
         case InputContext::CarDriver:
+            ApplyDriverGamepadDefaults(profile);
+            ApplyDirectFreelookDefaults(profile);
+            break;
+        case InputContext::TankDriver:
+        case InputContext::ShipDriver:
             ApplyDriverGamepadDefaults(profile);
             ApplyDirectFreelookDefaults(profile);
             break;
@@ -323,6 +401,25 @@ bool ContextControlsConfig::Load(const std::string& path)
             AddMapWheelToEmptySlot(profile, UAMapZoomOut, InputCode::MouseWheelUp());
         }
     }
+
+    // Version 5 profiles can contain complete per-action entries. Reapply the
+    // new XR controller defaults after their old bindings are loaded, preserving
+    // keyboard and physical gamepad entries as separate profile inputs.
+    if (version < 6)
+        for (int c = 0; c < ContextCount; ++c)
+            ApplyXRContextDefaults(static_cast<InputContext>(c), profiles[c]);
+
+    // Version 7 removes legacy controller-based NVG toggles. Keep the action
+    // available on keyboard/gamepad; only remove OpenXR button/axis entries.
+    if (version < 7)
+        for (int c = 0; c < ContextCount; ++c)
+            RemoveXRBindings(profiles[c], UANightVision);
+
+    // Version 8 moves right A from Action to optics. Rewrite only XR entries,
+    // retaining keyboard and physical gamepad bindings for both actions.
+    if (version < 8)
+        for (int c = 0; c < ContextCount; ++c)
+            ApplyXRCombatDefaults(profiles[c]);
 
     return true;
 }

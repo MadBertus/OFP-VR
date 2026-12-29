@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 
-project(CWR
-    VERSION 1.0.0
+project(OFP-VR
+    VERSION 0.100
     LANGUAGES CXX C
-    DESCRIPTION "Arma: Cold War Assault - Remastered"
+    DESCRIPTION "OFP-VR, an OpenXR-focused fork based on CWR-CE"
 )
 
 set(CMAKE_CXX_STANDARD 20)

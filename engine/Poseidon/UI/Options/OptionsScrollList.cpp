@@ -856,7 +856,8 @@ void OptionsScrollList::CycleFocusedRowValue(int direction)
     }
     else if (row.count == -1)
     {
-        m_provider.SetRowValue(m_rowFocus, std::clamp(curr + direction * 5, 0, 100));
+        const int step = std::clamp(m_provider.SliderStep(m_rowFocus), 1, 100);
+        m_provider.SetRowValue(m_rowFocus, std::clamp(curr + direction * step, 0, 100));
     }
     else
     {
@@ -922,7 +923,8 @@ void OptionsScrollList::PollSliderDrag()
     if (u != u)
         return;
     u = std::clamp(u, 0.0f, 1.0f);
-    int p = std::clamp(int(u * 20.0f + 0.5f) * 5, 0, 100);
+    const int step = std::clamp(m_provider.SliderStep(rowIdx), 1, 100);
+    int p = std::clamp(int(u * (100.0f / step) + 0.5f) * step, 0, 100);
     if (m_provider.RowValue(rowIdx) == p)
         return;
     m_rowFocus = rowIdx;
@@ -1338,7 +1340,8 @@ bool OptionsScrollList::OnButtonClicked(int idc)
             if (auto* clickCtrl = dynamic_cast<Control3D*>(m_notebook->GetCtrl(idc)))
             {
                 float u = clickCtrl->GetU();
-                int p = std::clamp(int(u * 20.0f + 0.5f) * 5, 0, 100);
+                const int step = std::clamp(m_provider.SliderStep(rowIdx), 1, 100);
+                int p = std::clamp(int(u * (100.0f / step) + 0.5f) * step, 0, 100);
                 m_provider.SetRowValue(rowIdx, p);
                 m_marqueeStartMs = GlobalTickCount();
                 RenderPage();

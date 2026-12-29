@@ -1,8 +1,13 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <stdio.h>
 #include <cmath>
+#include <algorithm>
+#include <array>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
@@ -140,6 +145,122 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             {
                 saturate(_gunYRotWanted, Type()->_minGunTurn, Type()->_maxGunTurn);
             }
+        }
+
+        const XRInputSource& xr = input.GetXRInputSource();
+        const bool localXRPlayer = xr.active && GWorld && GWorld->CameraOn() == this;
+        if (localXRPlayer)
+        {
+            const XRHandInput& right = xr.hands[static_cast<int>(XRHand::Right)];
+            const float turnAxis = right.active ? right.axes[static_cast<size_t>(XRAxis::ThumbstickX)] : 0.0f;
+            if (USER_CONFIG.vrTurnMode == 1)
+            {
+                turnWanted = 0.0f;
+                if (fabs(turnAxis) < 0.25f)
+                    _vrSnapTurnStickActive = false;
+                else if (fabs(turnAxis) > 0.7f && !_vrSnapTurnStickActive)
+                {
+                    const float snapAngle = USER_CONFIG.vrSnapTurnAngleDegrees * (H_PI / 180.0f);
+                    _turnToDo = turnAxis > 0.0f ? snapAngle : -snapAngle;
+                    _vrSnapTurnStickActive = true;
+                }
+            }
+            else
+            {
+                _vrSnapTurnStickActive = false;
+                const float smoothTurnSpeed = USER_CONFIG.vrSmoothTurnSpeedDegreesPerSecond * (H_PI / 180.0f);
+                turnWanted = turnAxis * smoothTurnSpeed;
+            }
+
+            if (USER_CONFIG.vrTeleportMovement)
+            {
+                const XRHandInput& left = xr.hands[static_cast<int>(XRHand::Left)];
+                const float stickX = left.active ? left.axes[static_cast<size_t>(XRAxis::ThumbstickX)] : 0.0f;
+                const float stickY = left.active ? left.axes[static_cast<size_t>(XRAxis::ThumbstickY)] : 0.0f;
+                constexpr float teleportActivateThreshold = 0.35f;
+                constexpr float teleportReleaseThreshold = 0.18f;
+                const float stickMagnitude = std::sqrt(stickX * stickX + stickY * stickY);
+                if (stickMagnitude < teleportReleaseThreshold)
+                    _vrTeleportStickActive = false;
+                else if (stickMagnitude > teleportActivateThreshold && !_vrTeleportStickActive)
+                {
+                    _vrTeleportStickActive = true;
+                    const Camera* camera = GScene ? GScene->GetCamera() : nullptr;
+                    Vector3 forward = camera ? camera->Direction() : Direction();
+                    forward[1] = 0.0f;
+                    if (forward.SquareSize() < 0.0001f)
+                    {
+                        forward = Direction();
+                        forward[1] = 0.0f;
+                    }
+                    forward.Normalize();
+                    const Vector3 right(forward.Z(), 0.0f, -forward.X());
+                    Vector3 direction = right * stickX + forward * -stickY;
+                    if (direction.SquareSize() > 0.001f && GLandscape)
+                    {
+                        direction.Normalize();
+                        constexpr std::array<float, 5> teleportDistances{1.5f, 1.25f, 1.0f, 0.75f, 0.5f};
+                        bool teleported = false;
+                        for (const float distance : teleportDistances)
+                        {
+                            Frame destination = *this;
+                            Vector3 target = Position() + direction * distance;
+                            target[1] = GLandscape->RoadSurfaceYAboveWater(target + VUp * 0.5f);
+                            if (fabs(target.Y() - Position().Y()) > 1.0f)
+                                continue;
+                            destination.SetPosition(target);
+                            GroundCollisionBuffer ground;
+                            GLandscape->GroundCollision(ground, this, destination, 0.5f, 0.0f, true, true);
+                            bool supported = false;
+                            for (int i = 0; i < ground.Size(); ++i)
+                            {
+                                if (ground[i].type == GroundSolid && ground[i].under >= -0.5f &&
+                                    ground[i].under <= 1.0f)
+                                {
+                                    supported = true;
+                                    break;
+                                }
+                            }
+                            CollisionBuffer collision;
+                            if (supported)
+                                GLandscape->ObjectCollision(collision, this, destination, false);
+                            bool blocked = false;
+                            for (int i = 0; i < collision.Size(); ++i)
+                            {
+                                if (collision[i].object && !collision[i].object->IsPassable())
+                                {
+                                    blocked = true;
+                                    break;
+                                }
+                            }
+                            if (supported && !blocked)
+                            {
+                                // Only fade when collision checks accept the
+                                // destination; blocked thumbstick pushes do not
+                                // teleport and should not black out the view.
+                                if (GWorld)
+                                    GWorld->TriggerVRTransition();
+                                Move(destination);
+                                RecalcPositions(destination);
+                                teleported = true;
+                                break;
+                            }
+                        }
+                        if (!teleported)
+                            LOG_DEBUG(World, "VR teleport rejected: stick=({:.2f},{:.2f}) no supported clear destination",
+                                      stickX, stickY);
+                    }
+                }
+            }
+            else
+            {
+                _vrTeleportStickActive = false;
+            }
+        }
+        else
+        {
+            _vrSnapTurnStickActive = false;
+            _vrTeleportStickActive = false;
         }
     }
 
@@ -323,7 +444,29 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         wantSlow = _walkToggle || GWorld->GetCameraTypeWanted() == CamGunner;
     }
 
-    if (input.GetMoveUp() > 0.1f)
+    int vrStanceStep = 0;
+    if (!USER_CONFIG.vrHeadHeightControl)
+    {
+        const XRInputSource& xr = input.GetXRInputSource();
+        // In discrete mode the right-stick click/flick is consumed as one
+        // normal stance action; it must not also act as the smooth-height input.
+        if (xr.active && GWorld && GWorld->CameraOn() == this)
+            vrStanceStep = input.ConsumeXRStanceStep();
+    }
+
+    if (vrStanceStep > 0)
+    {
+        selAction = ManActUp;
+        forceAction = true;
+        UnselectLauncher();
+    }
+    else if (vrStanceStep < 0)
+    {
+        selAction = ManActDown;
+        forceAction = true;
+        UnselectLauncher();
+    }
+    else if (input.GetMoveUp() > 0.1f)
     {
         selAction = ManActUp;
         forceAction = true;
@@ -547,6 +690,37 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         selAction = (ManAction)selectAction[fastFlag][fbFlag + 1][rlFlag + 1];
     }
 
+    int vrStanceUpDegree = -1;
+    // Keep the body on the nearest authored stance while VR smooth crouch is
+    // active, but preserve the selected directional locomotion action. The
+    // stance-specific action map supplies the authored standing, crouch-walk,
+    // or crawl animation and its own speed. Replacing WalkF with the static
+    // Crouch/Lying action leaves the player unable to move at those heights.
+    // Explicit actions such as weapon handling/reloading keep their priority.
+    if (_vrHeadHeightStance >= 0 && !forceAction)
+    {
+        const bool locomotionAction =
+            selAction == ManActStop || selAction == ManActStopRelaxed || selAction == ManActTurnL ||
+            selAction == ManActTurnR || selAction == ManActTurnLRelaxed || selAction == ManActTurnRRelaxed ||
+            (selAction >= ManActWalkF && selAction <= ManActFastB);
+        if (locomotionAction)
+        {
+            if (_vrHeadHeightStance == 0)
+                vrStanceUpDegree = BinocularSelected() ? ManPosBinocLying
+                                     : IsHandGunSelected() ? ManPosHandGunLying
+                                     : IsWeaponInMove() ? ManPosLying
+                                                        : ManPosLyingNoWeapon;
+            else if (_vrHeadHeightStance == 1)
+                vrStanceUpDegree = IsHandGunSelected() ? ManPosHandGunCrouch : ManPosCrouch;
+            else
+                vrStanceUpDegree = BinocularSelected() ? ManPosBinocStand
+                                     : IsHandGunSelected() ? ManPosHandGunStand
+                                     : IsPrimaryWeaponInMove() ? ManPosCombat
+                                     : IsWeaponInMove() ? ManPosStand
+                                                        : ManPosNoWeapon;
+        }
+    }
+
     if (selAction == ManActStop)
     {
         if (fabs(_turnWanted) > 0.5f)
@@ -555,7 +729,9 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         }
     }
 
-    MoveId moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
+    MoveId moveWanted = vrStanceUpDegree >= 0 ? Type()->GetMove(vrStanceUpDegree, selAction) : MoveIdNone;
+    if (moveWanted == MoveIdNone)
+        moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
 
     if (_forceMove.id != MoveIdNone)
     {

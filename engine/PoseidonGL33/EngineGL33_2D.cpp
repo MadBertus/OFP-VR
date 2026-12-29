@@ -424,7 +424,7 @@ void EngineGL33::DrawLine(int beg, int end)
     // direction perpendicular dx, dy
     // 2D line drawing
     float pdx = +dy * invDSize, pdy = -dx * invDSize;
-    float w = 3.0f;
+    float w = _drawLine3DWidthPixels;
     x0 -= pdx * (w * 0.5);
     x1 -= pdx * (w * 0.5);
     y0 -= pdy * (w * 0.5);

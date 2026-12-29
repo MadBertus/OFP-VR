@@ -8,12 +8,15 @@
 #include <Poseidon/World/WorldInputContext.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Graphics/Textures/TexturePreload.hpp>
+#include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
 #include <Poseidon/Audio/Speaker.hpp>
 #include <stdint.h>
+#include <algorithm>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Framework/AppFrame.hpp>
@@ -40,6 +43,7 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
 #include <chrono>
+#include <array>
 
 #include <Poseidon/Core/Progress.hpp>
 
@@ -50,6 +54,7 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 #include <Poseidon/World/Entities/Vehicles/Ground/Car.hpp>
 #include <Poseidon/World/Entities/Vehicles/Ground/Tank.hpp>
 #include <Poseidon/World/Entities/Vehicles/Misc/Ship.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 
 #include <Poseidon/Game/Commands/GameStateExt.hpp>
 
@@ -60,6 +65,7 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 #include <Poseidon/Network/Network.hpp>
 
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
+#include <Poseidon/UI/Settings/GameSettingsConfig.hpp>
 #include <Poseidon/Graphics/Cursor/ICursorOverlay.hpp>
 #include <Poseidon/UI/Controls/UIControls.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
@@ -71,6 +77,8 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 
 #include <Poseidon/World/WorldShared.hpp>
+#include <Poseidon/World/VR/TransitionFrames.hpp>
+#include <Poseidon/World/VR/ComfortVignette.hpp>
 AbstractOptionsUI* CreateChannelUI();
 
 namespace Poseidon
@@ -120,6 +128,12 @@ void World::UpdateInputContext()
     InputSubsystem::Instance().SetContext(ResolveInputContext());
 }
 
+void World::TriggerVRTransition()
+{
+    if (USER_CONFIG.vrTransitionFrames && GEngine && GEngine->IsStereoModeRequested())
+        _vrTransitionRemaining = 0.22f;
+}
+
 void World::Simulate(float deltaT, bool& enableDraw)
 {
     // Frame-phase profiler — feeds the dev panel Perf tab and triPerfStats.
@@ -128,7 +142,6 @@ void World::Simulate(float deltaT, bool& enableDraw)
     float noAccDeltaT = deltaT;
     UpdateInputContext();
     auto& input = InputSubsystem::Instance();
-
     // Viewer-mode controls run BEFORE the rest of the simulation step
     // so the viewer can consume scancodes (Esc, F5, Space, R, O, ?)
     // before any game-side handler sees them.  No-op outside viewer mode.
@@ -138,6 +151,33 @@ void World::Simulate(float deltaT, bool& enableDraw)
     OLink<Entity> camVehicle = dyn_cast<Entity, Object>(cameraVehicle);
     OLink<EntityAI> camAI = dyn_cast<EntityAI, Entity>(camVehicle);
     OLink<Person> person = FocusOn() ? FocusOn()->GetPerson() : nullptr;
+    AIUnit* focusedUnit = FocusOn();
+    const bool vrTransitionEligible = GEngine && GEngine->IsStereoModeRequested() &&
+                                      USER_CONFIG.vrTransitionFrames && _camType == CamInternal && person &&
+                                      person->IsLocal() && focusedUnit && focusedUnit->IsFreeSoldier();
+    if (!vrTransitionEligible)
+    {
+        _vrTransitionRemaining = 0.0f;
+        _vrSnapTransitionArmed = true;
+    }
+    else
+    {
+        _vrTransitionRemaining = std::max(0.0f, _vrTransitionRemaining - noAccDeltaT);
+        const XRInputSource& xr = input.GetXRInputSource();
+        const XRHandInput& right = xr.hands[static_cast<size_t>(XRHand::Right)];
+        const float turnX = right.active ? right.axes[static_cast<size_t>(XRAxis::ThumbstickX)] : 0.0f;
+        if (xr.active && USER_CONFIG.vrTurnMode == 1 && right.active && std::fabs(turnX) > 0.7f &&
+            _vrSnapTransitionArmed)
+        {
+            TriggerVRTransition();
+            _vrSnapTransitionArmed = false;
+        }
+        else if (std::fabs(turnX) <= 0.25f)
+        {
+            _vrSnapTransitionArmed = true;
+        }
+
+    }
 
     if (input.CheatActivated() == CheatCrash)
     {
@@ -473,7 +513,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         if (!HasMap() || _map->IsTopmost())
         {
-            if (input.GetActionToDo(UAPersonView))
+            if (input.GetActionToDo(UAPersonView) || input.GetXRInputSource().rightMenuLongPressPressed)
             {
                 if (_cameraExternal)
                 {
@@ -989,6 +1029,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     float diveSpeed = (input.GetAction(UALookDown) + input.GetAction(UALookLeftDown) * diag +
                                        input.GetAction(UALookRightDown) * diag - input.GetAction(UALookUp) -
                                        input.GetAction(UALookRightUp) * diag - input.GetAction(UALookLeftUp) * diag);
+                    // A tracked HMD owns the local on-foot view orientation.
+                    // Keep legacy mouse/keyboard cursor-look from tilting the
+                    // base camera under the independently tracked head pose.
+                    if (GEngine && GEngine->IsStereoModeRequested() && _camType == CamInternal && person &&
+                        person->IsLocal())
+                    {
+                        headSpeed = 0.0f;
+                        diveSpeed = 0.0f;
+                    }
                     float headChange = noAccDeltaT * headSpeed;
                     float diveChange = noAccDeltaT * diveSpeed;
                     if (!cameraVehicle->IsContinuous(_camType) && !cameraVehicle->IsExternal(_camType) &&
@@ -1079,10 +1128,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
                             float cursorX = 0, cursorY = 0;
                             if (pos.Z() > 0)
                             {
-                                float invZ = 1.0 / pos.Z();
-
-                                cursorX = pos.X() * invZ * camera.InvLeft();
-                                cursorY = -pos.Y() * invZ * camera.InvTop();
+                                float screenX = 0.0f, screenY = 0.0f;
+                                camera.ProjectToScreen(pos, screenX, screenY);
+                                cursorX = 2.0f * screenX - 1.0f;
+                                cursorY = 1.0f - 2.0f * screenY;
 
                                 saturate(cursorX, -0.95, +0.95);
                                 saturate(cursorY, -0.95, +0.95);
@@ -1254,6 +1303,55 @@ void World::Simulate(float deltaT, bool& enableDraw)
             }
             transform.SetPosition(camPos);
         }
+
+        // Smooth VR crouch keeps the headset at a tracked height above the
+        // local player's body origin. Using the body origin (instead of the
+        // terrain) makes stairs and other elevated surfaces carry the camera
+        // with the character. The matching authored stance is selected
+        // separately by the player's movement controller.
+        Man* vrHeadHeightMan = person ? dyn_cast<Man, Person>(person.GetLink()) : nullptr;
+        const bool vrHeadHeightActive = GEngine && GEngine->IsStereoModeRequested() &&
+                                        USER_CONFIG.vrHeadHeightControl && _camType == CamInternal && person &&
+                                        person->IsLocal() && focusedUnit &&
+                                        focusedUnit->GetLifeState() == AIUnit::LSAlive &&
+                                        focusedUnit->IsFreeSoldier() && !_cameraScript && !_cutEffect &&
+                                        !_cameraEffect &&
+                                        _scene.GetLandscape();
+        if (vrHeadHeightActive)
+        {
+            Vector3 camPos = transform.Position();
+            const float groundY = _scene.GetLandscape()->SurfaceYAboveWater(camPos.X(), camPos.Z());
+            const float bodyOriginY = person->Position().Y();
+            if (!_vrHeadHeightInitialized)
+            {
+                _vrHeadHeightMeters = std::clamp(camPos.Y() - bodyOriginY, 0.2f, 2.2f);
+                _vrHeadHeightInitialized = true;
+            }
+
+            const XRInputSource& xr = input.GetXRInputSource();
+            const XRHandInput& right = xr.hands[static_cast<size_t>(XRHand::Right)];
+            if (xr.active && right.active &&
+                right.buttons[static_cast<size_t>(XRButton::ThumbstickClick)])
+            {
+                // InputSubsystem/OpenXRAdapter use screen-space stick Y, so
+                // negate it here: physically pushing up increases height.
+                const float heightAxis = -right.axes[static_cast<size_t>(XRAxis::ThumbstickY)];
+                if (std::fabs(heightAxis) > 0.12f)
+                    _vrHeadHeightMeters = std::clamp(_vrHeadHeightMeters + heightAxis * noAccDeltaT,
+                                                     0.2f, 2.2f);
+            }
+            camPos[1] = std::max(bodyOriginY + _vrHeadHeightMeters, groundY + 0.1f);
+            transform.SetPosition(camPos);
+            if (vrHeadHeightMan)
+                vrHeadHeightMan->SetVRHeadHeightStance(_vrHeadHeightMeters, true);
+        }
+        else
+        {
+            _vrHeadHeightInitialized = false;
+            if (vrHeadHeightMan)
+                vrHeadHeightMan->SetVRHeadHeightStance(0.0f, false);
+        }
+
         if (s_triViewActive)
         {
             transform = s_triViewTransform;
@@ -1370,16 +1468,6 @@ void World::Simulate(float deltaT, bool& enableDraw)
         enableDraw = GEngine->IsAbleToDraw();
     }
     perf.Mark(Dev::FrameProfiler::PhaseSetup);
-    if (enableDraw)
-    {
-        PackedColor color(GEngine->FogColor());
-        // Viewer mode: solid charcoal background — no fog-color cast on the model
-        // (same reasoning as Blender/Maya default mid-grey backgrounds).
-        if (AppConfig::Instance().IsViewerMode())
-            color = PackedColor(Color(0.18f, 0.18f, 0.20f, 1.0f));
-        GEngine->InitDraw(clear, color);
-    }
-
     bool doSim = IsSimulationEnabled();
 
 #if BACKGROUND_AI
@@ -1388,12 +1476,6 @@ void World::Simulate(float deltaT, bool& enableDraw)
         _secThread->StartSecondary(DoBackgroundSimulate, &context);
     }
 #endif
-
-    if (enableDraw)
-    {
-        _scene.BeginObjects();
-        DrawViewerSceneAddons();
-    }
 
     if (camInsideVehicle)
     {
@@ -1407,12 +1489,268 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
     if (_scene.GetLandscape())
     {
-        // remove all vehicles that should be removed
+        // Object lifetime changes happen once before stereo visibility passes.
         MoveOutAndDelete(_vehicles, 0);
         MoveOutAndDelete(_animals, 0);
         MoveOutAndDelete(_fastVehicles, 0);
         MoveOutAndDelete(_buildings, 0);
+    }
 
+    std::array<StereoEyeView, 2> stereoViews{};
+    bool stereoFrame = enableDraw && GEngine->BeginStereoFrame(stereoViews);
+    if (stereoFrame && !GEngine->BeginStereoEye(0))
+    {
+        GEngine->EndStereoFrame();
+        stereoFrame = false;
+    }
+    extern bool EnableHWTLState;
+    const bool restoreHWTLState = EnableHWTLState;
+    if (stereoFrame)
+    {
+        // The legacy hardware transform path uses a shared projection state
+        // and tilts many world objects against the tracked per-eye cameras.
+        // Route both world objects and terrain through their software path for
+        // this stereo frame, then restore the user's flat-mode preference.
+        EnableHWTLState = false;
+    }
+    const Matrix4 baseCameraTransform = _scene.GetCamera()->Transform();
+    const Coord baseCameraNear = _scene.GetCamera()->Near();
+    const Coord baseCameraFar = _scene.GetCamera()->Far();
+    const Coord baseCameraLeft = _scene.GetCamera()->Left();
+    const Coord baseCameraRight = _scene.GetCamera()->Right();
+    const Coord baseCameraTop = _scene.GetCamera()->Top();
+    const Coord baseCameraBottom = _scene.GetCamera()->Bottom();
+    const size_t renderEyeCount = stereoFrame ? stereoViews.size() : 1;
+
+    // The flat camera is clamped above the terrain before the OpenXR head
+    // pose is applied. A tracked downward head translation can otherwise
+    // put both rendered eyes under the ground and expose the sea/underside.
+    // Lift both eyes by the same amount so the stereo separation stays intact.
+    Coord stereoFloorLift = 0;
+    if (stereoFrame)
+    {
+        if (Landscape* landscape = _scene.GetLandscape())
+        {
+            for (const StereoEyeView& view : stereoViews)
+            {
+                const Matrix4 eyeTransform = baseCameraTransform * view.pose;
+                const Vector3 eyePosition = eyeTransform.Position();
+                const Coord minEyeY = landscape->SurfaceYAboveWater(eyePosition.X(), eyePosition.Z()) + 0.1f;
+                if (eyePosition.Y() < minEyeY)
+                {
+                    saturateMax(stereoFloorLift, minEyeY - eyePosition.Y());
+                }
+            }
+        }
+    }
+    _stereoBaseCameraTransform = baseCameraTransform;
+    if (stereoFloorLift > 0)
+    {
+        Vector3 liftedPosition = _stereoBaseCameraTransform.Position();
+        liftedPosition[1] += stereoFloorLift;
+        _stereoBaseCameraTransform.SetPosition(liftedPosition);
+    }
+    _stereoBaseCameraTransformValid = stereoFrame;
+
+    Vector3 stereoLodReferencePosition(0, 0, 0);
+    Coord stereoLodReferenceScale = 0;
+    Coord stereoLodReferenceTopScale = 0;
+    if (stereoFrame)
+    {
+        const Matrix4 leftEyeTransform = baseCameraTransform * stereoViews[0].pose;
+        const Matrix4 rightEyeTransform = baseCameraTransform * stereoViews[1].pose;
+        stereoLodReferencePosition = (leftEyeTransform.Position() + rightEyeTransform.Position()) * 0.5f;
+        stereoLodReferencePosition[1] += stereoFloorLift;
+        // The headset FOV is asymmetric, so neither eye's left extent is a
+        // stable proxy for object size. Average all four horizontal extents.
+        stereoLodReferenceScale = (stereoViews[0].left + stereoViews[0].right +
+                                   stereoViews[1].left + stereoViews[1].right) * 0.25f;
+        stereoLodReferenceTopScale = (stereoViews[0].up + stereoViews[0].down +
+                                      stereoViews[1].up + stereoViews[1].down) * 0.25f;
+    }
+
+    // F12 eye captures also record the shared camera frame and a nearest
+    // center-ray world/terrain sample. This lets a capture distinguish a
+    // camera-projection issue from a vehicle that is actually above terrain.
+    if (stereoFrame && GEngine->IsStereoEyeScreenshotCapturePending())
+    {
+        const Vector3 basePosition = _stereoBaseCameraTransform.Position();
+        const Vector3 baseUp = _stereoBaseCameraTransform.DirectionUp();
+        LOG_INFO(Graphics,
+                 "OpenXR capture world diagnostic: cameraType={} P=({:.3f},{:.3f},{:.3f}) D=({:.3f},{:.3f},{:.3f}) U=({:.3f},{:.3f},{:.3f}), floorLift={:.3f}m, DX T&L=off (VR override)",
+                 static_cast<int>(_camType),
+                 basePosition.X(), basePosition.Y(), basePosition.Z(),
+                 _stereoBaseCameraTransform.Direction().X(), _stereoBaseCameraTransform.Direction().Y(),
+                 _stereoBaseCameraTransform.Direction().Z(), baseUp.X(), baseUp.Y(), baseUp.Z(), stereoFloorLift);
+        if (Man* viewMan = dyn_cast<Man, EntityAI>(camAI.GetLink()))
+        {
+            const Matrix4 bodyTransform = viewMan->Transform();
+            const Matrix4 internalTransform = bodyTransform * viewMan->InsideCamera(CamInternal);
+            const Matrix4 gunnerTransform = bodyTransform * viewMan->InsideCamera(CamGunner);
+            const Vector3 bodyDirection = bodyTransform.Direction();
+            const Vector3 internalDirection = internalTransform.Direction();
+            const Vector3 gunnerDirection = gunnerTransform.Direction();
+            LOG_INFO(Graphics,
+                     "OpenXR capture player basis: bodyD=({:.3f},{:.3f},{:.3f}) internalD=({:.3f},{:.3f},{:.3f}) gunnerD=({:.3f},{:.3f},{:.3f})",
+                     bodyDirection.X(), bodyDirection.Y(), bodyDirection.Z(),
+                     internalDirection.X(), internalDirection.Y(), internalDirection.Z(),
+                     gunnerDirection.X(), gunnerDirection.Y(), gunnerDirection.Z());
+        }
+        LOG_INFO(Graphics,
+                 "OpenXR capture shared stereo LOD reference P=({:.3f},{:.3f},{:.3f}) horizontalScale={:.4f} verticalScale={:.4f}",
+                 stereoLodReferencePosition.X(), stereoLodReferencePosition.Y(), stereoLodReferencePosition.Z(),
+                 stereoLodReferenceScale, stereoLodReferenceTopScale);
+
+        Landscape* landscape = _scene.GetLandscape();
+        for (size_t eye = 0; eye < stereoViews.size(); ++eye)
+        {
+            const Matrix4 eyeTransform = baseCameraTransform * stereoViews[eye].pose;
+            Vector3 eyePosition = eyeTransform.Position();
+            const Vector3 eyeUp = eyeTransform.DirectionUp();
+            eyePosition[1] += stereoFloorLift;
+            const Coord groundY = landscape ? landscape->SurfaceYAboveWater(eyePosition.X(), eyePosition.Z()) : 0;
+            LOG_INFO(Graphics,
+                     "OpenXR capture eye {} P=({:.3f},{:.3f},{:.3f}) groundY={:.3f} D=({:.3f},{:.3f},{:.3f}) U=({:.3f},{:.3f},{:.3f})",
+                     eye, eyePosition.X(), eyePosition.Y(), eyePosition.Z(), groundY,
+                     eyeTransform.Direction().X(), eyeTransform.Direction().Y(), eyeTransform.Direction().Z(),
+                     eyeUp.X(), eyeUp.Y(), eyeUp.Z());
+            LOG_INFO(Graphics,
+                     "OpenXR capture eye {} fov tangent L/R/U/D=({:.4f},{:.4f},{:.4f},{:.4f})",
+                     eye, stereoViews[eye].left, stereoViews[eye].right, stereoViews[eye].up, stereoViews[eye].down);
+        }
+
+        const XRInputSource& xrInput = input.GetXRInputSource();
+        for (size_t hand = 0; hand < xrInput.hands.size(); ++hand)
+        {
+            const XRHandInput& tracked = xrInput.hands[hand];
+            LOG_INFO(Graphics,
+                     "OpenXR capture hand {} active={} gripValid={} P=({:.3f},{:.3f},{:.3f}) Q=({:.3f},{:.3f},{:.3f},{:.3f})",
+                     hand, tracked.active, tracked.gripPoseValid, tracked.gripPosition[0], tracked.gripPosition[1],
+                     tracked.gripPosition[2], tracked.gripOrientation[0], tracked.gripOrientation[1],
+                     tracked.gripOrientation[2], tracked.gripOrientation[3]);
+        }
+
+        if (landscape)
+        {
+            const Matrix4 centerEye = baseCameraTransform * stereoViews[0].pose;
+            const Vector3 rayOrigin = _stereoBaseCameraTransform.Position();
+            const Vector3 rayDirection = centerEye.Direction().Normalized();
+            const Vector3 rayEnd = rayOrigin + rayDirection * 250.0f;
+            CollisionBuffer hits;
+            landscape->ObjectCollision(hits, CameraOn(), nullptr, rayOrigin, rayEnd, 0, ObjIntersectView);
+            float nearestDistance = 250.0f;
+            Object* nearestObject = nullptr;
+            Vector3 nearestPoint = rayEnd;
+            for (int i = 0; i < hits.Size(); ++i)
+            {
+                const CollisionInfo& hit = hits[i];
+                if (!hit.object)
+                    continue;
+                const Vector3 hitPoint = hit.object->WorldTransform().FastTransform(hit.pos);
+                const float distance = (hitPoint - rayOrigin) * rayDirection;
+                if (distance > 0.05f && distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearestObject = hit.object;
+                    nearestPoint = hitPoint;
+                }
+            }
+            Vector3 groundPoint;
+            const float groundDistance = landscape->IntersectWithGroundOrSea(
+                &groundPoint, rayOrigin, rayDirection, 0, nearestDistance);
+            if (groundDistance > 0.05f && groundDistance < nearestDistance)
+            {
+                LOG_INFO(Graphics, "OpenXR capture center ray hits terrain at ({:.3f},{:.3f},{:.3f}) distance={:.3f}m",
+                         groundPoint.X(), groundPoint.Y(), groundPoint.Z(), groundDistance);
+            }
+            else if (nearestObject && nearestObject->GetShape())
+            {
+                const Vector3 objectOrigin = nearestObject->Position();
+                const Coord objectGroundY = landscape->SurfaceYAboveWater(objectOrigin.X(), objectOrigin.Z());
+                LOG_INFO(Graphics,
+                         "OpenXR capture center ray hits {} at ({:.3f},{:.3f},{:.3f}), objectOrigin=({:.3f},{:.3f},{:.3f}), originY-groundY={:.3f}m",
+                         nearestObject->GetShape()->Name(), nearestPoint.X(), nearestPoint.Y(), nearestPoint.Z(),
+                         objectOrigin.X(), objectOrigin.Y(), objectOrigin.Z(), objectOrigin.Y() - objectGroundY);
+            }
+            else
+            {
+                LOG_INFO(Graphics, "OpenXR capture center ray has no terrain/object hit within 250m");
+            }
+        }
+    }
+
+    // The world state above this point advances once. From here through HUD
+    // drawing, only the prepared scene is rendered, once for each XR eye.
+    for (size_t renderEye = 0; renderEye < renderEyeCount; ++renderEye)
+    {
+        if (stereoFrame && renderEye > 0)
+        {
+            if (!GEngine->BeginStereoEye(renderEye))
+                break;
+            if (USER_CONFIG.vrMonoscopic)
+            {
+                // BeginStereoEye copied the finished centered frame into this
+                // eye's acquired swapchain image; only submit/release it here.
+                GEngine->EndStereoEye(renderEye);
+                continue;
+            }
+        }
+
+        Camera& eyeCamera = *_scene.GetCamera();
+        if (stereoFrame)
+        {
+            Matrix4 eyeTransform = baseCameraTransform * stereoViews[renderEye].pose;
+            if (stereoFloorLift > 0)
+            {
+                Vector3 eyePosition = eyeTransform.Position();
+                eyePosition[1] += stereoFloorLift;
+                eyeTransform.SetPosition(eyePosition);
+            }
+            eyeCamera.SetTransform(eyeTransform);
+            eyeCamera.SetPerspectiveOffCenter(baseCameraNear, baseCameraFar, stereoViews[renderEye].left,
+                                              stereoViews[renderEye].right, stereoViews[renderEye].up,
+                                              stereoViews[renderEye].down, stereoFrame);
+            eyeCamera.Adjust(GEngine);
+            _scene.SetStereoLODReference(stereoLodReferencePosition, stereoLodReferenceScale,
+                                         stereoLodReferenceTopScale, renderEye == 0);
+        }
+        else
+        {
+            _scene.ClearStereoLODReference();
+        }
+
+        const std::string& aimingEye = Poseidon::GetAimingEye();
+        const bool maskAimingEye = stereoFrame && !USER_CONFIG.vrMonoscopic && _camType == CamGunner &&
+                                   ((renderEye == 0 && aimingEye == "right") ||
+                                    (renderEye == 1 && aimingEye == "left"));
+        if (maskAimingEye)
+        {
+            // Legacy optics are authored for one eye. Keep the right eye's
+            // reticle/scope unchanged and suppress the duplicate in the left.
+            GEngine->InitDraw(true, PackedColor(0));
+            GEngine->FinishDraw();
+            GEngine->EndStereoEye(renderEye);
+            continue;
+        }
+
+        if (enableDraw)
+        {
+            PackedColor color(GEngine->FogColor());
+            // Viewer mode: solid charcoal background — no fog-color cast on the model.
+            if (AppConfig::Instance().IsViewerMode())
+                color = PackedColor(Color(0.18f, 0.18f, 0.20f, 1.0f));
+            GEngine->InitDraw(clear, color);
+            // Legacy world billboards, cloudlets, rain, and flares are
+            // projected to screen vertices. They belong to the full tracked
+            // eye view; compact scaling is reserved for the legacy UI plane.
+            if (stereoFrame)
+                GEngine->SetXRHeadLockedOverlay(true);
+            _scene.BeginObjects();
+            DrawViewerSceneAddons();
+        }
+
+    if (_scene.GetLandscape())
+    {
         if (enableDraw)
         {
             if (!_showMap && IsDisplayEnabled())
@@ -1424,6 +1762,17 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     int x, z;
                     int xMin = objBegEnd.xBeg, xMax = objBegEnd.xEnd;
                     int zMin = objBegEnd.zBeg, zMax = objBegEnd.zEnd;
+                    if (stereoFrame)
+                    {
+                        // Keep a small cell guard around each eye's calculated
+                        // rectangle. Per-object frustum clipping remains exact,
+                        // while objects at cell boundaries stay available to
+                        // both stereo passes as the head moves.
+                        --xMin;
+                        ++xMax;
+                        --zMin;
+                        ++zMax;
+                    }
                     if (GScene->GetObjectShadows() || GScene->GetVehicleShadows())
                     {
 #define SHADOW_BORDER 2
@@ -1547,13 +1896,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 GEngine->EnableReorderQueues(false);
                 GEngine->FlushQueues();
 
-                _scene.ObjectsDrawn();
+                _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount);
                 GEngine->FlushQueues();
 
                 // Frame validation — ExtractSceneInputs → BuildFrame →
                 // ValidateFrame + runtime checks, after the world's
                 // pixels have landed.  See the matching call below.
-                if (GEngine)
+                if (GEngine && (!stereoFrame || renderEye == 0))
                     render::frame::ObserveRenderedFrame(*GEngine, _scene);
                 perf.Mark(Dev::FrameProfiler::PhaseDrawObjects);
                 GEngine->EnableNightEye(0);
@@ -1580,7 +1929,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _scene.EndObjects(); // prepare objects for drawing
             _scene.DrawObjectsAndShadowsPass1();
             _scene.DrawObjectsAndShadowsPass2();
-            _scene.ObjectsDrawn();
+            _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount);
 
             // Frame validation — ExtractSceneInputs → BuildFrame →
             // ValidateFrame + runtime checks.  The wrapper lives in
@@ -1588,13 +1937,22 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // need EngineGL33.hpp (which collides with appGlobalsShim's
             // GApp->m_keepFocus macro).  Per-frame stats are surfaced
             // via --render-frame-log (AppConfig flag), default off.
-            if (GEngine)
+            if (GEngine && (!stereoFrame || renderEye == 0))
                 render::frame::ObserveRenderedFrame(*GEngine, _scene);
         }
         else
         {
             _scene.CleanUp();
         }
+    }
+
+    if (enableDraw && stereoFrame)
+        GEngine->SetXRHeadLockedOverlay(false);
+
+    if (enableDraw && stereoFrame)
+    {
+        GEngine->DrawVRControllerModels(_stereoBaseCameraTransform, input.GetXRInputSource(),
+                                        GetControllerUiScene());
     }
 
     perf.Mark(Dev::FrameProfiler::PhaseDrawPost);
@@ -1612,19 +1970,33 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 if (_camType == CamInternal)
                 {
+                    GEngine->SetXRHeadLockedOverlay(true);
                     camAI->DrawCameraCockpit();
+                    GEngine->SetXRHeadLockedOverlay(false);
                 }
 
                 if (person && person->IsNVWanted())
                 {
+                    GEngine->SetXRHeadLockedOverlay(true);
                     person->DrawNVOptics();
+                    GEngine->SetXRHeadLockedOverlay(false);
                 }
 
+                // In-game HUD markers are projected from the per-eye camera.
+                // Draw them in the full eye view so target/waypoint/group
+                // markers stay registered with the 3D scene. Menu and map
+                // ControlsContainers remain on the compact UI plane.
+                if (stereoFrame)
+                    GEngine->SetXRHeadLockedOverlay(true);
                 _ui->DrawHUD(*_scene.GetCamera(), camAI, _camType);
+                if (stereoFrame)
+                    GEngine->SetXRHeadLockedOverlay(false);
             }
             else if (camVehicle)
             {
+                GEngine->SetXRHeadLockedOverlay(true);
                 camVehicle->DrawCameraCockpit();
+                GEngine->SetXRHeadLockedOverlay(false);
             }
         }
 
@@ -1684,19 +2056,105 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             if (_cutEffect)
             {
+                GEngine->SetXRHeadLockedOverlay(true);
                 _cutEffect->Draw();
+                GEngine->SetXRHeadLockedOverlay(false);
             }
             if (_titleEffect)
             {
+                GEngine->SetXRHeadLockedOverlay(true);
                 _titleEffect->Draw();
+                GEngine->SetXRHeadLockedOverlay(false);
             }
         }
     } // if (enableDraw)
 
     if (enableDraw)
     {
+        // Per-eye comfort vignette: keep it in the full head-locked eye view,
+        // with a central aperture that narrows with player movement.
+        const float vignetteSetting = USER_CONFIG.vrVignetteIntensity;
+        const bool vignetteEligible = stereoFrame && camAI && person && person->IsLocal() &&
+                                      (GWorld->CameraOn() == person || GWorld->CameraOn() == camAI);
+        const float vignetteSpeed = camAI ? camAI->ObjectSpeed().Size() : 0.0f;
+        float movementInputFactor = 0.0f;
+        if (vignetteEligible)
+        {
+            const XRInputSource& xr = input.GetXRInputSource();
+            const XRHandInput& left = xr.hands[static_cast<size_t>(XRHand::Left)];
+            float forwardInput = 0.0f;
+            float strafeInput = 0.0f;
+            if (USER_CONFIG.vrTeleportMovement && xr.active && left.active)
+            {
+                forwardInput = -left.axes[static_cast<size_t>(XRAxis::ThumbstickY)];
+                strafeInput = left.axes[static_cast<size_t>(XRAxis::ThumbstickX)];
+            }
+            else
+            {
+                forwardInput = input.GetAction(InputContext::Infantry, UAMoveForward) -
+                               input.GetAction(InputContext::Infantry, UAMoveBack);
+                strafeInput = input.GetAction(InputContext::Infantry, UAMoveRight) -
+                              input.GetAction(InputContext::Infantry, UAMoveLeft);
+            }
+            movementInputFactor = std::clamp(std::hypot(forwardInput, strafeInput), 0.0f, 1.0f);
+        }
+        const float speedFactor = std::max(std::min(1.0f, vignetteSpeed / 5.0f), movementInputFactor);
+        const float vignetteStrength = vignetteSetting * speedFactor;
+        if (stereoFrame && renderEye == 0 && GEngine->IsStereoEyeScreenshotCapturePending())
+        {
+            LOG_INFO(Graphics,
+                     "OpenXR vignette capture: eligible={} speed={:.3f}m/s inputFactor={:.3f} speedFactor={:.3f} setting={:.3f} strength={:.3f}",
+                     vignetteEligible, vignetteSpeed, movementInputFactor, speedFactor, vignetteSetting,
+                     vignetteStrength);
+        }
+        if (vignetteEligible && vignetteSetting > 0.001f)
+        {
+            if (vignetteStrength > 0.001f)
+            {
+                GEngine->SetXRHeadLockedOverlay(true);
+                MipInfo whiteMip = GEngine->TextBank()->UseMipmap(GPreloadedTextures.New(TextureWhite), 0, 0);
+                Poseidon::VR::DrawComfortVignette(*GEngine, whiteMip, vignetteStrength);
+                GEngine->SetXRHeadLockedOverlay(false);
+            }
+        }
+
+        if (stereoFrame && _vrTransitionRemaining > 0.0f)
+        {
+            constexpr float transitionDuration = 0.22f;
+            const float elapsed = std::clamp(transitionDuration - _vrTransitionRemaining, 0.0f,
+                                             transitionDuration);
+            constexpr float fadeIn = 0.035f;
+            constexpr float holdEnd = 0.105f;
+            float alpha = 1.0f;
+            if (elapsed < fadeIn)
+                alpha = elapsed / fadeIn;
+            else if (elapsed > holdEnd)
+                alpha = 1.0f - (elapsed - holdEnd) / (transitionDuration - holdEnd);
+            GEngine->SetXRHeadLockedOverlay(true);
+            MipInfo whiteMip = GEngine->TextBank()->UseMipmap(GPreloadedTextures.New(TextureWhite), 0, 0);
+            Poseidon::VR::DrawTransitionBlackout(*GEngine, whiteMip, alpha);
+            GEngine->SetXRHeadLockedOverlay(false);
+        }
+
         GEngine->FinishDraw();
     }
+
+        if (stereoFrame)
+            GEngine->EndStereoEye(renderEye);
+    }
+
+    _scene.ClearStereoLODReference();
+    if (stereoFrame)
+    {
+        GEngine->EndStereoFrame();
+        EnableHWTLState = restoreHWTLState;
+        Camera& cameraAfterStereo = *_scene.GetCamera();
+        cameraAfterStereo.SetTransform(baseCameraTransform);
+        cameraAfterStereo.SetPerspectiveOffCenter(baseCameraNear, baseCameraFar, baseCameraLeft, baseCameraRight,
+                                                 baseCameraTop, baseCameraBottom, stereoFrame);
+        cameraAfterStereo.Adjust(GEngine);
+    }
+    _stereoBaseCameraTransformValid = false;
 
     perf.Mark(Dev::FrameProfiler::PhaseHud);
 
@@ -1742,6 +2200,34 @@ void World::Simulate(float deltaT, bool& enableDraw)
     Poseidon::gPerfDrawCalls = 0;
     Poseidon::gPerfStreamUploads = 0;
 
+    // Keep VR frame-rate logging opt-in through vr.cfg and report a five-second
+    // average so the normal game log stays useful during headset testing.
+    using VrFpsClock = std::chrono::steady_clock;
+    static VrFpsClock::time_point vrFpsWindowStart{};
+    static uint32_t vrFramesInWindow = 0;
+    if (stereoFrame && USER_CONFIG.vrLogFps)
+    {
+        const VrFpsClock::time_point now = VrFpsClock::now();
+        if (vrFpsWindowStart == VrFpsClock::time_point{})
+            vrFpsWindowStart = now;
+        ++vrFramesInWindow;
+        const double elapsedSeconds = std::chrono::duration<double>(now - vrFpsWindowStart).count();
+        if (elapsedSeconds >= 5.0)
+        {
+            LOG_INFO(Graphics, "OpenXR VR frame rate: {:.1f} FPS ({} frames / {:.1f} s)",
+                     static_cast<double>(vrFramesInWindow) / elapsedSeconds, vrFramesInWindow, elapsedSeconds);
+            vrFramesInWindow = 0;
+            vrFpsWindowStart = now;
+        }
+    }
+    else
+    {
+        // Start a fresh interval after returning from flat mode or disabling
+        // the option, rather than averaging across the entire flat session.
+        vrFpsWindowStart = VrFpsClock::time_point{};
+        vrFramesInWindow = 0;
+    }
+
 #if _ENABLE_CHEATS
     static bool disableVis = false;
     if (input.GetCheat2ToDo(SDL_SCANCODE_Y))
@@ -1786,6 +2272,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         GetSensorList()->SmartUpdateAll();
     }
+
 }
 
 void World::HandleVoiceChatShortcuts()

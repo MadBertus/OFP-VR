@@ -127,6 +127,64 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
     Vector3 newDir = curDir;
     vehicle->OverrideCursor(GWorld->GetCameraType(), newDir);
 
+    // A direction projected as a camera-space point at z=1 loses the eye
+    // origin. With OpenXR's asymmetric left/right frusta, that makes the
+    // reticle drift to opposite sides of nearby geometry. Project a shared
+    // world point instead so each eye accounts for its own tracked position.
+    if (GEngine && GEngine->IsStereoRendering())
+    {
+        Vector3 projectionOrigin = vehicle->CameraPosition();
+        Vector3 projectionDirection = newDir;
+
+        // In first-person fire mode the I-shaped marker represents the barrel,
+        // not the free cursor. Use the same muzzle ray as firing so the marker
+        // remains fixed in world space when the headset rolls independently.
+        if (!strategic && weapon >= 0 && GWorld->GetCameraType() == CamInternal)
+        {
+            projectionOrigin = vehicle->PositionModelToWorld(vehicle->GetWeaponPoint(weapon));
+            projectionDirection = vehicle->GetWeaponDirection(weapon);
+        }
+
+        if (projectionDirection.SquareSize() > 0.000001f)
+        {
+            projectionDirection.Normalize();
+            // Use one world-space point for both eyes. If the ray hits nearby
+            // view geometry or terrain, keep the marker at that hit depth so
+            // it fuses with the door/object instead of appearing at infinity.
+            constexpr float markerRayLength = 1000.0f;
+            constexpr float nearbyHitRange = 250.0f;
+            Vector3 projectionPoint = projectionOrigin + projectionDirection * markerRayLength;
+            if (GLandscape)
+            {
+                const Vector3 rayEnd = projectionOrigin + projectionDirection * nearbyHitRange;
+                float nearestDistance = nearbyHitRange;
+                CollisionBuffer intersections;
+                GLandscape->ObjectCollision(intersections, vehicle, nullptr, projectionOrigin, rayEnd, 0,
+                                            ObjIntersectView);
+                for (int i = 0; i < intersections.Size(); ++i)
+                {
+                    const CollisionInfo& intersection = intersections[i];
+                    if (!intersection.object)
+                        continue;
+                    const Vector3 hitPoint = intersection.object->WorldTransform().FastTransform(intersection.pos);
+                    const float distance = (hitPoint - projectionOrigin) * projectionDirection;
+                    if (distance > 0.05f && distance < nearestDistance)
+                    {
+                        nearestDistance = distance;
+                        projectionPoint = hitPoint;
+                    }
+                }
+
+                Vector3 groundPoint;
+                const float groundDistance = GLandscape->IntersectWithGroundOrSea(
+                    &groundPoint, projectionOrigin, projectionDirection, 0, nearestDistance);
+                if (groundDistance > 0.05f && groundDistance < nearestDistance)
+                    projectionPoint = groundPoint;
+            }
+            newDir = projectionPoint - camera.Position();
+        }
+    }
+
     if (_showCursors)
     {
         float textA = cursorA;
@@ -198,13 +256,11 @@ bool InGameUI::DrawTargetInfo(const Camera& camera, AIUnit* unit, Vector3Par dir
         {
             return false;
         }
-        float invZ = 1.0 / pos.Z();
-        cx = pos.X() * invZ * camera.InvLeft();
-        cy = -pos.Y() * invZ * camera.InvTop();
+        camera.ProjectToScreen(pos, cx, cy);
     }
 
-    float mScrX = cx * 0.5 + 0.5 - mScrW * 0.5;
-    float mScrY = cy * 0.5 + 0.5 - mScrH * 0.5;
+    float mScrX = cx - mScrW * 0.5;
+    float mScrY = cy - mScrH * 0.5;
     const int w2d = GLOB_ENGINE->Width2D();
     const int h2d = GLOB_ENGINE->Height2D();
 
@@ -756,9 +812,11 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
     bool rightEdge = false;
     if (dirCam.Z() > 0)
     {
-        float invZ = 1 / dirCam.Z();
-        xScreen = 0.5 * (1.0 + dirCam.X() * invZ * camera.InvLeft() - width * coef);
-        yScreen = 0.5 * (1.0 - dirCam.Y() * invZ * camera.InvTop() - height * coef);
+        float projectedX = 0.0f;
+        float projectedY = 0.0f;
+        camera.ProjectToScreen(dirCam, projectedX, projectedY);
+        xScreen = projectedX - width * coef;
+        yScreen = projectedY - height * coef;
         if (xScreen < 0)
         {
             xScreen = 0, visibleX = false;
@@ -783,30 +841,11 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
 
     if (!visibleX)
     {
-        Vector3 dir = dirCam;
-        // saturate x to fit in screen
-        // calculation:
-        // xs = dirCam.X()/dirCam.Z() * camera.InvLeft();
-        // assume dirCam.Z()==1
-        // xs should be in (-0.5,+0.5)
-        // xs = dirCam.X()*camera.InvLeft();
-        // dirCam.X() = xs/camera.InvLeft() = xs*camera.Left()
-        float xAngle = atan2(dir[0], dir[2]);
-        // wanted angle
-        float wxAngle = atan2(fSign(dir[0]) * camera.Left(), 1);
-        Matrix3 rotY(MRotationY, xAngle - wxAngle);
-        dir = rotY * dir;
-        rightEdge = (dir[0] > 0);
-
         coef = actMin;
         xMax = 1 - width * coef;
         yMax = 1 - height * coef;
-
-        float invZ = 1 / dir.Z();
-        xScreen = 0.5 * (1.0 + dir.X() * invZ * camera.InvLeft() - width * coef);
-        yScreen = 0.5 * (1.0 - dir.Y() * invZ * camera.InvTop() - height * coef);
-
-        saturate(xScreen, 0, xMax);
+        rightEdge = dirCam.X() > 0;
+        xScreen = rightEdge ? xMax : 0;
         saturate(yScreen, 0, yMax);
 
         texture = GLOB_SCENE->Preloaded(CursorOutArrow);
@@ -1022,12 +1061,10 @@ void InGameUI::DrawHUDNonAI(const Camera& camera, Entity* vehicle, CameraType ca
             Vector3 pos = camInvTransform.Rotate(newDir);
             if (pos.Z() > 0)
             {
-                float invZ = 1.0 / pos.Z();
-                cx = pos.X() * invZ * camera.InvLeft();
-                cy = -pos.Y() * invZ * camera.InvTop();
+                camera.ProjectToScreen(pos, cx, cy);
 
-                float mScrX = cx * 0.5 + 0.5 - mScrW * 0.5;
-                float mScrY = cy * 0.5 + 0.5 - mScrH * 0.5;
+                float mScrX = cx - mScrW * 0.5;
+                float mScrY = cy - mScrH * 0.5;
                 const int w = GLOB_ENGINE->Width();
                 const int h = GLOB_ENGINE->Height();
 
@@ -1607,12 +1644,9 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         Point3 posEnd = camInvTransform.Rotate(_endSelection);
         if (posStart.Z() > 0 && posEnd.Z() > 0)
         {
-            float invZ = 1.0 / posStart.Z();
-            float x1 = 0.5 * (1.0 + posStart.X() * invZ * camera.InvLeft());
-            float y1 = 0.5 * (1.0 - posStart.Y() * invZ * camera.InvTop());
-            invZ = 1.0 / posEnd.Z();
-            float x2 = 0.5 * (1.0 + posEnd.X() * invZ * camera.InvLeft());
-            float y2 = 0.5 * (1.0 - posEnd.Y() * invZ * camera.InvTop());
+            float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+            camera.ProjectToScreen(posStart, x1, y1);
+            camera.ProjectToScreen(posEnd, x2, y2);
             const int w = GLOB_ENGINE->Width();
             const int h = GLOB_ENGINE->Height();
             saturate(x1, 0, 1);

@@ -96,6 +96,8 @@ std::vector<std::string> NormalizeLegacyArguments(int argc, char** argv)
             arg = "--nomap";
         else if (arg == "-oldpaths")
             arg = "--oldpaths";
+        else if (arg == "-newpaths")
+            arg = "--newpaths";
         else if (arg == "-mod")
             arg = "--mod";
         else if (arg.rfind("-mod=", 0) == 0)
@@ -339,6 +341,9 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
         auto* displayGroup = app.add_option_group("Display & Graphics", "Window, rendering, and visual options");
         showGroup(displayGroup, CliHelpVisibility::Basic, !serverRole);
 
+        showOption(displayGroup->add_flag("--vr", _startInVR, "Start in OpenXR VR mode"),
+                   CliHelpVisibility::Basic, !serverRole);
+
         auto* windowOpt =
             displayGroup->add_flag("--window,!--fullscreen", _windowMode, "Run in windowed mode instead of fullscreen");
 
@@ -510,9 +515,9 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
         auto* legacyGroup = app.add_option_group("Legacy Compatibility",
                                                  "Accepted OFP/CWA-style aliases: -nosplash, -mod, -nomap, -oldpaths");
 
-        legacyGroup->add_flag("--oldpaths", _oldPaths,
+        legacyGroup->add_flag("--oldpaths,!--newpaths", _oldPaths,
                               "Use game-folder paths for profiles, config, Mods, Missions, and MPMissions "
-                              "(legacy alias: -oldpaths)");
+                              "(default; --newpaths opts into AppData + Documents, -oldpaths is a legacy alias)");
 
         showOption(legacyGroup->add_flag("--nomap", _noMap,
                                          "Accept the legacy no-map flag (legacy alias: -nomap; currently no effect)"),
@@ -642,8 +647,7 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
                    CliHelpVisibility::Dev);
 
         showOption(debugGroup->add_option("--auto-keys", _autoKeys,
-                                          "Inject key events at specific frames (format: "
-                                          "frame:scancode,frame:scancode,...)"),
+                                          "Inject SDL key events by frame/time (trigger:scancode[:modflags|down|up],...)"),
                    CliHelpVisibility::Dev);
         showOption(debugGroup->add_option("--auto-screenshot", _autoScreenshot,
                                           "Capture screenshot at frame and exit (format: frame:path)"),

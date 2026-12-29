@@ -13,6 +13,8 @@ enum class InputDevice : uint32_t
     GamepadButton = 0x00020000,
     GamepadAxis = 0x00030000,
     GamepadPOV = 0x00040000,
+    XRButton = 0x00050000,
+    XRAxis = 0x00060000,
     MouseAxis = 0x00100000,
 };
 
@@ -49,6 +51,16 @@ struct InputCode
     static constexpr InputCode GamepadPov(int pov)
     {
         return InputCode(static_cast<uint32_t>(InputDevice::GamepadPOV) | static_cast<uint32_t>(pov));
+    }
+    static constexpr InputCode XRBtn(int hand, int button)
+    {
+        return InputCode(static_cast<uint32_t>(InputDevice::XRButton) | (static_cast<uint32_t>(hand) << 8) |
+                         static_cast<uint32_t>(button));
+    }
+    static constexpr InputCode XRAx(int hand, int axis)
+    {
+        return InputCode(static_cast<uint32_t>(InputDevice::XRAxis) | (static_cast<uint32_t>(hand) << 8) |
+                         static_cast<uint32_t>(axis));
     }
 
     static constexpr InputCode FromLegacy(int packed) { return InputCode(static_cast<uint32_t>(packed)); }

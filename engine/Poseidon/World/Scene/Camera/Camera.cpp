@@ -19,7 +19,14 @@ Camera::Camera()
 
 void Camera::SetPerspective(Coord cNear, Coord cFar, Coord cLeft, Coord cTop)
 {
-    _cNear = cNear, _cFar = cFar, _cLeft = cLeft, _cTop = cTop;
+    SetPerspectiveOffCenter(cNear, cFar, cLeft, cLeft, cTop, cTop, false);
+}
+
+void Camera::SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
+                                    bool fullViewport)
+{
+    _cNear = cNear, _cFar = cFar, _cLeft = left, _cRight = right, _cTop = up, _cBottom = down;
+    _useFullViewport = fullViewport;
     _cAddNear = cNear;
     _cAddFar = cFar;
 }
@@ -37,8 +44,8 @@ void Camera::Adjust(Engine* engine)
     _invCTop = 1 / _cTop;
 
     _projectionNormal = MZero;
-    _projectionNormal(0, 0) = _invCLeft;
-    _projectionNormal(1, 1) = _invCTop;
+    _projectionNormal(0, 0) = 2.0f / (_cLeft + _cRight);
+    _projectionNormal(1, 1) = 2.0f / (_cTop + _cBottom);
     float ccFar = floatMax(500, _cFar * 1.01);
     if (::Poseidon::GEngine->HasWBuffer() && ::Poseidon::GEngine->IsWBuffer())
     {
@@ -48,7 +55,8 @@ void Camera::Adjust(Engine* engine)
 
     float q = ccFar / (ccFar - _cNear);
     _projectionNormal(2, 2) = q;
-    _projectionNormal.SetPosition(Vector3(0, 0, -q * _cNear));
+    _projectionNormal.SetPosition(Vector3((_cLeft - _cRight) / (_cLeft + _cRight),
+                                         (_cBottom - _cTop) / (_cTop + _cBottom), -q * _cNear));
 
     _projection.SetZero();
     // see DX docs: What Is the Projection Transformation?
@@ -71,10 +79,10 @@ void Camera::Adjust(Engine* engine)
     const int fh = engine->Height();
     AspectSettings asv;
     engine->GetAspectSettings(asv);
-    int x0 = toInt(asv.worldLeft * fw);
-    int y0 = toInt(asv.worldTop * fh);
-    int w = toInt(asv.worldRight * fw) - x0;
-    int h = toInt(asv.worldBottom * fh) - y0;
+    int x0 = _useFullViewport ? 0 : toInt(asv.worldLeft * fw);
+    int y0 = _useFullViewport ? 0 : toInt(asv.worldTop * fh);
+    int w = _useFullViewport ? fw : toInt(asv.worldRight * fw) - x0;
+    int h = _useFullViewport ? fh : toInt(asv.worldBottom * fh) - y0;
     if (w <= 0)
     {
         x0 = 0;
@@ -85,8 +93,10 @@ void Camera::Adjust(Engine* engine)
         y0 = 0;
         h = fh;
     }
-    // y is negative - positive should go up
-    // cLeft and cTop is ignored now - therefore sides of viewing frustum is viewport independent
+    // y is negative - positive should go up. ScaledInvTransform already maps
+    // camera coordinates by 1/cLeft and 1/cTop, so this matrix converts those
+    // normalized coordinates into the off-center viewport. Keep the left/top
+    // tangent factors here to avoid applying the FOV scale twice.
 
     // our setup of custom matrix
     // |  w/2   0   x0+w/2   0    |   |x|   |  don't care      |
@@ -95,11 +105,11 @@ void Camera::Adjust(Engine* engine)
     // |   0    0    1    0    |   |1|   |       z          |
 
     // guarantee sky and clouds are visible
-    _projection(0, 0) = w * 0.5f;
-    _projection(1, 1) = -h * 0.5f;
+    _projection(0, 0) = w * _cLeft / (_cLeft + _cRight);
+    _projection(1, 1) = -h * _cTop / (_cTop + _cBottom);
     _projection(2, 2) = q;
-    _projection(0, 2) = x0 + w * 0.5f;
-    _projection(1, 2) = y0 + h * 0.5f;
+    _projection(0, 2) = x0 + w * _cLeft / (_cLeft + _cRight);
+    _projection(1, 2) = y0 + h * _cTop / (_cTop + _cBottom);
     _projection.SetPosition(Vector3(0, 0, -q * _cNear));
 
     _scale = Matrix4(MScale, _invCLeft, _invCTop, 1);
@@ -112,12 +122,18 @@ void Camera::Adjust(Engine* engine)
     _camInvTrans = Matrix4(MInverseScaled, _scaledInvTransform);
 
     // calculate world space clipping planes
-    Vector3 pl(+1, 0, _cLeft);
-    Vector3 pt(0, +1, _cTop);
+    // Keep stereo object culling slightly outside the submitted projection.
+    // Fine geometry (roads, decals and the square pavement props) can cross an
+    // OpenXR eye edge between head poses; rejecting its whole bounding sphere
+    // against the exact eye plane causes narrow blank strips and popping.
+    // Extra geometry is still clipped by the actual projection when rasterized.
+    const Coord cullMargin = _useFullViewport ? 1.04f : 1.0f;
+    Vector3 pl(+1, 0, _cLeft * cullMargin);
+    Vector3 pt(0, +1, _cTop * cullMargin);
     pl.Normalize();
     pt.Normalize();
-    Vector3 pr(-pl[0], 0, pl[2]);
-    Vector3 pb(0, -pt[1], pt[2]);
+    Vector3 pr(-1, 0, _cRight * cullMargin);
+    Vector3 pb(0, -1, _cBottom * cullMargin);
 
     Vector3Val pos = Position();
 

@@ -571,6 +571,16 @@ void EngineGL33::Init3D() {}
 // periphery is painted black by EndWorldViewport on the 3D->2D switch.
 void EngineGL33::ApplyWorldViewport()
 {
+    // OpenXR swapchain images already are the complete per-eye world target.
+    // Cropping them to the flat game's legacy aspect rect makes the shader
+    // terrain use a smaller viewport than the per-eye FOV/projection, so the
+    // ground no longer lines up with world meshes rendered against Camera.
+    if (_xrCurrentStereoEye >= 0)
+    {
+        _worldViewportActive = false;
+        return;
+    }
+
     const Poseidon::AspectSettings& a = _aspectSettings;
     const bool full = a.worldLeft <= 0.0f && a.worldTop <= 0.0f && a.worldRight >= 1.0f && a.worldBottom >= 1.0f;
     if (full)

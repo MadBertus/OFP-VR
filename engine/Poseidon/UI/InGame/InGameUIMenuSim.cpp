@@ -1175,12 +1175,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                     Vector3 posEnd = camInvTransform.Rotate(_endSelection);
                     if (posStart.Z() > 0 && posEnd.Z() > 0)
                     {
-                        float invZ = 1.0 / posStart.Z();
-                        float xs = 0.5 * (1.0 + posStart.X() * invZ * camera.InvLeft());
-                        float ys = 0.5 * (1.0 - posStart.Y() * invZ * camera.InvTop());
-                        invZ = 1.0 / posEnd.Z();
-                        float xe = 0.5 * (1.0 + posEnd.X() * invZ * camera.InvLeft());
-                        float ye = 0.5 * (1.0 - posEnd.Y() * invZ * camera.InvTop());
+                        float xs = 0.0f, ys = 0.0f, xe = 0.0f, ye = 0.0f;
+                        camera.ProjectToScreen(posStart, xs, ys);
+                        camera.ProjectToScreen(posEnd, xe, ye);
                         if (xs > xe)
                         {
                             swap(xs, xe);
@@ -1209,9 +1206,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                             {
                                 continue;
                             }
-                            invZ = 1.0 / pos.Z();
-                            float x = 0.5 * (1.0 + pos.X() * invZ * camera.InvLeft());
-                            float y = 0.5 * (1.0 - pos.Y() * invZ * camera.InvTop());
+                            float x = 0.0f, y = 0.0f;
+                            camera.ProjectToScreen(pos, x, y);
                             if (x < xs)
                             {
                                 continue;

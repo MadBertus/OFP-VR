@@ -666,7 +666,22 @@ void ControlsContainer::OnDraw(EntityAI* vehicle, float alpha)
         // set object drawing parameters
         float fov = 0.5 * InvCameraZoom;
         Camera cam;
-        cam.SetPerspectiveForView(GEngine, 0.1, 100.0, fov);
+        if (GEngine->IsStereoModeRequested())
+        {
+            // 3D controls (notebooks and their HTML text) can be dragged past
+            // the compact flat UI box in VR. Keep their authored FOV, but map
+            // the temporary camera over the entire eye target; using the
+            // legacy world sub-viewport here clips text at the box boundary.
+            AspectSettings aspect;
+            GEngine->GetAspectSettings(aspect);
+            const float cLeft = fov * aspect.leftFOV;
+            const float cTop = fov * aspect.topFOV;
+            cam.SetPerspectiveOffCenter(0.1f, 100.0f, cLeft, cLeft, cTop, cTop, true);
+        }
+        else
+        {
+            cam.SetPerspectiveForView(GEngine, 0.1, 100.0, fov);
+        }
         cam.Adjust(GEngine);
         GScene->SetCamera(cam);
         GEngine->UpdateFrameCamera();

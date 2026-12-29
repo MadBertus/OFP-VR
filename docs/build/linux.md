@@ -1,18 +1,12 @@
-# Installing on Linux
+# Building OFP-VR on Linux
 
-You can install CWR-CE on GNU/Linux by [downloading the development builds](#development-builds) or by [building it yourself](#building-manually), then [moving the binaries into a directory with the game data](#install-binaries-alongside-game-data).
+Build OFP-VR from this source tree, then place the `OFP-VR` executable
+alongside the game data. CWR-CE CI downloads are base-engine builds and do not
+include the OFP-VR fork.
 
-## Development builds
-
-The quickest way to play the game is to download pre-built binaries. Changes to CWR-CE are automatically compiled and tested, and the resulting CI builds are published on the following webpage: <https://ofpisnotdead-com.github.io/CWR-CE-builds/#main>
-
-On this page, the download links for the latest build are sorted to the top of the list. Among the download options, you'll find:
-
-- `Linux-x64-rwdi-Game` - The full game. Intended to be run with the [Steam](https://store.steampowered.com/app/65790/Arma_Cold_War_Assault_Remastered/) or [GOG](https://www.gog.com/en/game/arma_cold_war_assault) game data, but you may use it with the [Steam demo data](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/) to unlock usage of additional features (like the editor).
-- `Linux-x64-rwdi-GameDemo` - The game demo, with fewer features. Intended to be run with the [Steam demo data](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/).
-- `Linux-x64-rwdi-Server` - The multiplayer server.
-
-After downloading the binaries you are interested in, you must [install them](#install-binaries-alongside-game-data).
+The inherited OpenXR OpenGL binding currently uses Win32 APIs directly, so
+this Linux build path is not yet validated and may fail while compiling the
+VR backend. See [`OFP-VR-ISSUES.txt`](../../OFP-VR-ISSUES.txt).
 
 ## Building manually
 
@@ -78,18 +72,12 @@ source /etc/profile.d/vcpkg.sh
 git clone https://github.com/microsoft/vcpkg $VCPKG_ROOT
 ```
 
-### Downloading the repository
+### Opening the source tree
 
-The CWR-CE [source code repository](https://github.com/ofpisnotdead-com/CWR-CE) can be cloned with [Git](https://git-scm.com/) using the following command, run in a terminal:
-
-```shell
-cd ~; git clone https://github.com/ofpisnotdead-com/CWR-CE.git
-```
-
-Before moving on to the [compiling steps](#compiling), we should make sure we are working in the new directory with the CWR-CE source code:
+Open a terminal in the OFP-VR source directory before compiling:
 
 ```shell
-cd CWR-CE
+cd /path/to/OFP-VR
 ```
 
 ### Compiling
@@ -101,7 +89,8 @@ cmake --preset linux-x64-clang-rwdi
 cmake --build build/linux-x64-clang-rwdi
 ```
 
-Note that these may take a while, especially the first time they are run. Afterwards, the binaries will be available in the `dist/x64-linux-rwdi` directory. For example, `dist/x64-linux-rwdi/PoseidonGame` is the full game binary.
+Note that these may take a while, especially the first time they are run. The
+game binary is written to `dist/x64-linux-rwdi/OFP-VR`.
 
 ## Install binaries alongside game data
 
@@ -110,7 +99,8 @@ The game expects to be run alongside remastered game data, including the [Steam 
 1. Install the [game](https://store.steampowered.com/app/65790/Arma_Cold_War_Assault_Remastered/) or [demo](https://store.steampowered.com/app/4819000/Arma_Cold_War_Assault_Remastered_Demo/) within Steam, or the [game from GOG](https://www.gog.com/en/game/arma_cold_war_assault). The GOG offline installer is a Windows executable, but it can be [extracted without Windows](#extracting-the-gog-offline-installer).
 2. Copy the binaries into the `Remastered` folder in the game's files, or the top level of the demo's downloaded files. If you aren't sure how to find these on Steam, follow the instructions in the [Steam Support article for finding bonus content](https://help.steampowered.com/en/faqs/view/720F-F7D3-0EB2-059F).
 
-After the binaries are in place, they may be run directly, or you may press play in Steam/GOG Galaxy.
+Run `OFP-VR` directly from the `Remastered` directory so it can find the game
+data. The store launch entry still targets the original executable.
 
 ### Extracting the GOG offline installer
 
@@ -128,7 +118,9 @@ innoextract -d ~/Games/cwa setup.exe
 
 The extracted directory contains the game data with a `Remastered` folder at its top level, which is where the binaries go. The `app`, `tmp`, `commonappdata` and `__redist` folders belong to the installer and aren't needed to run the game.
 
-The `Remastered` folder ships with GOG's own x64 `PoseidonGame` and `PoseidonServer` binaries. On other architectures, such as arm64 or ppc64le, replace them with binaries built for that architecture.
+The `Remastered` folder ships with GOG's own CWR-CE client and server binaries.
+Place the architecture-matched OFP-VR executable there and launch it from the
+game-data directory.
 
 ## Cross-compiling for ppc64le
 

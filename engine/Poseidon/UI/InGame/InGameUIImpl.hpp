@@ -317,6 +317,19 @@ class InGameUI: public AbstractUI
 	Vector3 _endSelection;
 
 	UIActions _actions;
+	Foundation::Time _lastXRGripPressTime;
+	Foundation::Time _xrGripExtendedSearchUntil;
+	Foundation::Time _xrClimbLastUpdate;
+	Vector3 _xrClimbLastHandModel;
+	Foundation::Time _xrLeftClimbLastUpdate;
+	Vector3 _xrLeftClimbLastHandModel;
+	OLink<Person> _xrGrabbedPerson;
+	Vector3 _xrGrabLocalPoint;
+	bool _xrGripTapPending = false;
+	bool _xrGripSearchPending = false;
+	bool _xrClimbLatched = false;
+	bool _xrLeftClimbLatched = false;
+	bool _xrGrabIsDeadBody = false;
 
 	public:
 	InGameUI();

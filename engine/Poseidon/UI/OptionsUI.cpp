@@ -1,5 +1,6 @@
 
 #include <Poseidon/UI/Options/OptionsShell.hpp>
+#include <Poseidon/UI/Options/VRSettingsPage.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
@@ -73,6 +74,7 @@
 #include <Poseidon/Foundation/Platform/GamePaths.hpp>
 #include <Poseidon/Core/Profile/ProfileManager.hpp>
 #include <filesystem>
+#include <memory>
 
 using namespace Poseidon;
 extern bool AutoTest; // Synced from AppConfig in appConfig.cpp (global)
@@ -2061,6 +2063,8 @@ DisplayInterrupt::DisplayInterrupt(ControlsContainer* parent) : Display(parent)
             GetCtrl(IDC_INT_LOAD)->ShowCtrl(false);
         }
     }
+    if (IControl* vrSettings = GetCtrl(IDC_INT_VR_SETTINGS))
+        vrSettings->ShowCtrl(GEngine && GEngine->IsStereoModeRequested());
     InputSubsystem::Instance().ChangeGameFocus(+1);
 }
 
@@ -2099,10 +2103,21 @@ void DisplayInterrupt::OnButtonClicked(int idc)
         case IDC_INT_OPTIONS:
             CreateChild(new OptionsShell(this, false, false));
             break;
+        case IDC_INT_VR_SETTINGS:
+            if (GEngine && GEngine->IsStereoModeRequested())
+                CreateChild(new OptionsShell(this, false, false, std::make_unique<VRSettingsPage>()));
+            break;
         default:
             Exit(idc);
             break;
     }
+}
+
+void DisplayInterrupt::OnSimulate(EntityAI* vehicle)
+{
+    if (IControl* vrSettings = GetCtrl(IDC_INT_VR_SETTINGS))
+        vrSettings->ShowCtrl(GEngine && GEngine->IsStereoModeRequested());
+    Display::OnSimulate(vehicle);
 }
 
 ControllerUiScene DisplayInterrupt::GetControllerUiScene() const

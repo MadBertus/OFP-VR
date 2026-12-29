@@ -1,7 +1,6 @@
 # OFP-VR
 
-OFP-VR is an OpenXR-focused game fork based on the CWR-CE 3.05 engine and data
-compatibility version. The OFP-VR release sequence starts at **0.100 Alpha**;
+OFP-VR is an VR support focused game fork based on the CWR-CE 3.05 . The OFP-VR release sequence starts at **0.100 Alpha**;
 the main menu shows both versions so the base and fork revisions stay clear.
 
 This source tree carries the CWR-CE engine and game source code (codename *Poseidon*) with the recent OpenXR VR work. The upstream code has been modernized to C++20, built with CMake and Clang, with build configurations for Windows x64, macOS arm64/x64 and Linux arm64/x64/ppc64le. The runtime still depends on a working OpenXR loader and headset runtime on the host platform.

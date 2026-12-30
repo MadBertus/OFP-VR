@@ -395,8 +395,6 @@ class EngineGL33 : public Engine
     bool _xrEyeCapturePending = false;
     uint8_t _xrEyeCaptureMask = 0;
     uint32_t _xrEyeCaptureSerial = 0;
-    uint32_t _xrTerrainDiagCaptureSerial = 0;
-    uint8_t _xrTerrainDiagEyeMask = 0;
     bool _xrOriginPoseValid = false;
     bool _xrHeadLockedOverlay = false;
     float _xrOverlayOffsetX = 0.0f;
@@ -707,7 +705,6 @@ class EngineGL33 : public Engine
     bool BeginStereoEye(size_t eye) override;
     bool IsStereoRendering() const override { return _xrCurrentStereoEye >= 0; }
     bool IsStereoModeRequested() const override { return _openXR.IsRequested(); }
-    bool IsStereoEyeScreenshotCapturePending() const override { return _xrEyeCapturePending; }
     void EndStereoEye(size_t eye) override;
     void DrawVRControllerModels(const Matrix4& cameraTransform, const Poseidon::XRInputSource& input,
                                 const Poseidon::ControllerUiScene& scene) override;

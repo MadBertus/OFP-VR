@@ -1630,10 +1630,14 @@ void World::Simulate(float deltaT, bool& enableDraw)
     Vector3 stereoLodReferencePosition(0, 0, 0);
     Coord stereoLodReferenceScale = 0;
     Coord stereoLodReferenceTopScale = 0;
+    Coord stereoCullMargin = 0;
+    Coord stereoCullHorizontal = 0;
+    Coord stereoCullVertical = 0;
     if (stereoFrame)
     {
         const Matrix4 leftEyeTransform = baseCameraTransform * stereoViews[0].pose;
         const Matrix4 rightEyeTransform = baseCameraTransform * stereoViews[1].pose;
+        stereoCullMargin = leftEyeTransform.Position().Distance(rightEyeTransform.Position()) + 0.005f;
         stereoLodReferencePosition = (leftEyeTransform.Position() + rightEyeTransform.Position()) * 0.5f;
         stereoLodReferencePosition[1] += stereoFloorLift;
         // The headset FOV is asymmetric, so neither eye's left extent is a
@@ -1642,130 +1646,43 @@ void World::Simulate(float deltaT, bool& enableDraw)
                                    stereoViews[1].left + stereoViews[1].right) * 0.25f;
         stereoLodReferenceTopScale = (stereoViews[0].up + stereoViews[0].down +
                                       stereoViews[1].up + stereoViews[1].down) * 0.25f;
+
+        // Build one conservative culling camera for the union of both OpenXR
+        // eye frusta. Their asymmetric horizontal tangents can differ by a
+        // wide amount; culling each eye against its own frustum drops a world
+        // object from one image before the other eye can draw it. Rendering
+        // still uses each exact eye camera below, so this only widens CPU
+        // visibility and terrain/object candidate gathering.
+        stereoCullHorizontal = std::max({stereoViews[0].left, stereoViews[0].right,
+                                         stereoViews[1].left, stereoViews[1].right});
+        stereoCullVertical = std::max({stereoViews[0].up, stereoViews[0].down,
+                                       stereoViews[1].up, stereoViews[1].down});
+
+        Matrix4 stereoCullTransform = leftEyeTransform;
+        Vector3 cullPosition = (leftEyeTransform.Position() + rightEyeTransform.Position()) * 0.5f;
+        cullPosition[1] += stereoFloorLift;
+        stereoCullTransform.SetPosition(cullPosition);
+        Vector3 cullDirection = leftEyeTransform.Direction() + rightEyeTransform.Direction();
+        Vector3 cullUp = leftEyeTransform.DirectionUp() + rightEyeTransform.DirectionUp();
+        if (cullDirection.SquareSize() > 0.000001f && cullUp.SquareSize() > 0.000001f)
+        {
+            cullDirection.Normalize();
+            cullUp.Normalize();
+            stereoCullTransform.SetDirectionAndUp(cullDirection, cullUp);
+        }
+
+        Camera stereoCullCamera = *_scene.GetCamera();
+        stereoCullCamera.SetTransform(stereoCullTransform);
+        stereoCullCamera.SetPerspectiveOffCenter(baseCameraNear, baseCameraFar,
+                                                 stereoCullHorizontal, stereoCullHorizontal,
+                                                 stereoCullVertical, stereoCullVertical,
+                                                 true, true, stereoCullMargin);
+        stereoCullCamera.Adjust(GEngine);
+        _scene.SetStereoCullCamera(stereoCullCamera);
     }
-
-    // Paired-eye captures also record the shared camera frame and a nearest
-    // center-ray world/terrain sample. This lets a capture distinguish a
-    // camera-projection issue from a vehicle that is actually above terrain.
-    if (stereoFrame && GEngine->IsStereoEyeScreenshotCapturePending())
+    else
     {
-        const Vector3 basePosition = _stereoBaseCameraTransform.Position();
-        const Vector3 baseUp = _stereoBaseCameraTransform.DirectionUp();
-        LOG_INFO(Graphics,
-                 "OpenXR capture world diagnostic: cameraType={} P=({:.3f},{:.3f},{:.3f}) D=({:.3f},{:.3f},{:.3f}) U=({:.3f},{:.3f},{:.3f}), floorLift={:.3f}m, DX T&L=off (VR override)",
-                 static_cast<int>(_camType),
-                 basePosition.X(), basePosition.Y(), basePosition.Z(),
-                 _stereoBaseCameraTransform.Direction().X(), _stereoBaseCameraTransform.Direction().Y(),
-                 _stereoBaseCameraTransform.Direction().Z(), baseUp.X(), baseUp.Y(), baseUp.Z(), stereoFloorLift);
-        if (Man* viewMan = dyn_cast<Man, EntityAI>(camAI.GetLink()))
-        {
-            const Matrix4 bodyTransform = viewMan->Transform();
-            const Matrix4 internalTransform = bodyTransform * viewMan->InsideCamera(CamInternal);
-            const Matrix4 gunnerTransform = bodyTransform * viewMan->InsideCamera(CamGunner);
-            const Vector3 bodyDirection = bodyTransform.Direction();
-            const Vector3 internalDirection = internalTransform.Direction();
-            const Vector3 gunnerDirection = gunnerTransform.Direction();
-            LOG_INFO(Graphics,
-                     "OpenXR capture player basis: bodyD=({:.3f},{:.3f},{:.3f}) internalD=({:.3f},{:.3f},{:.3f}) gunnerD=({:.3f},{:.3f},{:.3f})",
-                     bodyDirection.X(), bodyDirection.Y(), bodyDirection.Z(),
-                     internalDirection.X(), internalDirection.Y(), internalDirection.Z(),
-                     gunnerDirection.X(), gunnerDirection.Y(), gunnerDirection.Z());
-
-            const int captureWeapon = viewMan->SelectedWeapon();
-            if (captureWeapon >= 0 && captureWeapon < viewMan->NMagazineSlots())
-            {
-                const Vector3 muzzle = viewMan->PositionModelToWorld(viewMan->GetWeaponPoint(captureWeapon));
-                const Vector3 muzzleDirection = viewMan->GetWeaponDirection(captureWeapon);
-                LOG_INFO(Graphics,
-                         "OpenXR capture weapon opticsMode={} slot={} muzzle=({:.3f},{:.3f},{:.3f}) D=({:.4f},{:.4f},{:.4f})",
-                         USER_CONFIG.vrOpticsAimMode, captureWeapon, muzzle.X(), muzzle.Y(), muzzle.Z(),
-                         muzzleDirection.X(), muzzleDirection.Y(), muzzleDirection.Z());
-            }
-        }
-        LOG_INFO(Graphics,
-                 "OpenXR capture shared stereo LOD reference P=({:.3f},{:.3f},{:.3f}) horizontalScale={:.4f} verticalScale={:.4f}",
-                 stereoLodReferencePosition.X(), stereoLodReferencePosition.Y(), stereoLodReferencePosition.Z(),
-                 stereoLodReferenceScale, stereoLodReferenceTopScale);
-
-        Landscape* landscape = _scene.GetLandscape();
-        for (size_t eye = 0; eye < stereoViews.size(); ++eye)
-        {
-            const Matrix4 eyeTransform = baseCameraTransform * stereoViews[eye].pose;
-            Vector3 eyePosition = eyeTransform.Position();
-            const Vector3 eyeUp = eyeTransform.DirectionUp();
-            eyePosition[1] += stereoFloorLift;
-            const Coord groundY = landscape ? landscape->SurfaceYAboveWater(eyePosition.X(), eyePosition.Z()) : 0;
-            LOG_INFO(Graphics,
-                     "OpenXR capture eye {} P=({:.3f},{:.3f},{:.3f}) groundY={:.3f} D=({:.3f},{:.3f},{:.3f}) U=({:.3f},{:.3f},{:.3f})",
-                     eye, eyePosition.X(), eyePosition.Y(), eyePosition.Z(), groundY,
-                     eyeTransform.Direction().X(), eyeTransform.Direction().Y(), eyeTransform.Direction().Z(),
-                     eyeUp.X(), eyeUp.Y(), eyeUp.Z());
-            LOG_INFO(Graphics,
-                     "OpenXR capture eye {} fov tangent L/R/U/D=({:.4f},{:.4f},{:.4f},{:.4f})",
-                     eye, stereoViews[eye].left, stereoViews[eye].right, stereoViews[eye].up, stereoViews[eye].down);
-        }
-
-        const XRInputSource& xrInput = input.GetXRInputSource();
-        for (size_t hand = 0; hand < xrInput.hands.size(); ++hand)
-        {
-            const XRHandInput& tracked = xrInput.hands[hand];
-            LOG_INFO(Graphics,
-                     "OpenXR capture hand {} active={} gripValid={} gripP=({:.3f},{:.3f},{:.3f}) gripQ=({:.3f},{:.3f},{:.3f},{:.3f}) aimValid={} aimP=({:.3f},{:.3f},{:.3f}) aimQ=({:.3f},{:.3f},{:.3f},{:.3f})",
-                     hand, tracked.active, tracked.gripPoseValid, tracked.gripPosition[0], tracked.gripPosition[1],
-                     tracked.gripPosition[2], tracked.gripOrientation[0], tracked.gripOrientation[1],
-                     tracked.gripOrientation[2], tracked.gripOrientation[3], tracked.aimPoseValid,
-                     tracked.aimPosition[0], tracked.aimPosition[1], tracked.aimPosition[2],
-                     tracked.aimOrientation[0], tracked.aimOrientation[1], tracked.aimOrientation[2],
-                     tracked.aimOrientation[3]);
-        }
-
-        if (landscape)
-        {
-            const Matrix4 centerEye = baseCameraTransform * stereoViews[0].pose;
-            const Vector3 rayOrigin = _stereoBaseCameraTransform.Position();
-            const Vector3 rayDirection = centerEye.Direction().Normalized();
-            const Vector3 rayEnd = rayOrigin + rayDirection * 250.0f;
-            CollisionBuffer hits;
-            landscape->ObjectCollision(hits, CameraOn(), nullptr, rayOrigin, rayEnd, 0, ObjIntersectView);
-            float nearestDistance = 250.0f;
-            Object* nearestObject = nullptr;
-            Vector3 nearestPoint = rayEnd;
-            for (int i = 0; i < hits.Size(); ++i)
-            {
-                const CollisionInfo& hit = hits[i];
-                if (!hit.object)
-                    continue;
-                const Vector3 hitPoint = hit.object->WorldTransform().FastTransform(hit.pos);
-                const float distance = (hitPoint - rayOrigin) * rayDirection;
-                if (distance > 0.05f && distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearestObject = hit.object;
-                    nearestPoint = hitPoint;
-                }
-            }
-            Vector3 groundPoint;
-            const float groundDistance = landscape->IntersectWithGroundOrSea(
-                &groundPoint, rayOrigin, rayDirection, 0, nearestDistance);
-            if (groundDistance > 0.05f && groundDistance < nearestDistance)
-            {
-                LOG_INFO(Graphics, "OpenXR capture center ray hits terrain at ({:.3f},{:.3f},{:.3f}) distance={:.3f}m",
-                         groundPoint.X(), groundPoint.Y(), groundPoint.Z(), groundDistance);
-            }
-            else if (nearestObject && nearestObject->GetShape())
-            {
-                const Vector3 objectOrigin = nearestObject->Position();
-                const Coord objectGroundY = landscape->SurfaceYAboveWater(objectOrigin.X(), objectOrigin.Z());
-                LOG_INFO(Graphics,
-                         "OpenXR capture center ray hits {} at ({:.3f},{:.3f},{:.3f}), objectOrigin=({:.3f},{:.3f},{:.3f}), originY-groundY={:.3f}m",
-                         nearestObject->GetShape()->Name(), nearestPoint.X(), nearestPoint.Y(), nearestPoint.Z(),
-                         objectOrigin.X(), objectOrigin.Y(), objectOrigin.Z(), objectOrigin.Y() - objectGroundY);
-            }
-            else
-            {
-                LOG_INFO(Graphics, "OpenXR capture center ray has no terrain/object hit within 250m");
-            }
-        }
+        _scene.ClearStereoCullCamera();
     }
 
     // The world state above this point advances once. From here through HUD
@@ -1798,7 +1715,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
             eyeCamera.SetTransform(eyeTransform);
             eyeCamera.SetPerspectiveOffCenter(baseCameraNear, baseCameraFar, stereoViews[renderEye].left,
                                               stereoViews[renderEye].right, stereoViews[renderEye].up,
-                                              stereoViews[renderEye].down, stereoFrame, stereoFrame);
+                                              stereoViews[renderEye].down, stereoFrame, stereoFrame,
+                                              stereoCullMargin);
             eyeCamera.Adjust(GEngine);
             _scene.SetStereoLODReference(stereoLodReferencePosition, stereoLodReferenceScale,
                                          stereoLodReferenceTopScale, renderEye == 0);
@@ -1849,7 +1767,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 {
                     LandBegEnd objBegEnd;
-                    Landscape::CalculBoundingRect(objBegEnd, *_scene.GetCamera(), _scene.GetFogMaxRange(), ObjGrid);
+                    Landscape::CalculBoundingRect(objBegEnd, _scene.GetCullingCamera(), _scene.GetFogMaxRange(), ObjGrid);
 
                     int x, z;
                     int xMin = objBegEnd.xBeg, xMax = objBegEnd.xEnd;
@@ -1918,20 +1836,30 @@ void World::Simulate(float deltaT, bool& enableDraw)
                             float bRadius = list->GetBSphereRadius();
                             // Point3 cPos(VFastTransform,GScene->ScaledInvTransform(),bCenter);
                             const Camera& cam = *GScene->GetCamera();
+                            const Camera& cullingCamera = _scene.GetCullingCamera();
 #if RECT_CLIPPERS
-                            ClipFlags andClip = cam.IsClipped(bCenter, bRadius, 1);
+                            ClipFlags andClip = cullingCamera.IsClipped(bCenter, bRadius, 1);
                             if (andClip && list->GetNonStaticCount() <= 0)
                             {
                                 continue;
                             }
 #endif
-                            ClipFlags orClip = cam.MayBeClipped(bCenter, bRadius, 1);
+                            // Build one conservative set of clip work from the
+                            // shared stereo envelope and active eye. The shared
+                            // mask prevents one eye from skipping a clip pass
+                            // needed by its partner; vertex tests still use the
+                            // active eye's exact projection.
+                            const ClipFlags sharedClip = cullingCamera.MayBeClipped(bCenter, bRadius, 1);
+                            const ClipFlags eyeClip = cam.MayBeClipped(bCenter, bRadius, 1);
+                            ClipFlags orClip = sharedClip | eyeClip;
                             int n = list.Size();
                             for (int i = 0; i < n; i++)
                             {
                                 Object* obj = list[i];
                                 PoseidonAssert(obj);
-                                if (obj->Invisible())
+                                const bool objectInvisible = obj->Invisible();
+                                const bool staticListRejected = obj->Static() && andClip != ClipNone;
+                                if (objectInvisible)
                                 {
                                     continue;
                                 }
@@ -1939,7 +1867,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 #if RECT_CLIPPERS
                                 if (obj->Static())
                                 {
-                                    if (andClip)
+                                    if (staticListRejected)
                                     {
                                         continue;
                                     }
@@ -2097,15 +2025,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     GEngine->SetXRHeadLockedOverlay(false);
                 }
 
-                // In-game HUD markers are projected from the per-eye camera.
-                // Draw them in the full eye view so target/waypoint/group
-                // markers stay registered with the 3D scene. Menu and map
-                // ControlsContainers remain on the compact UI plane.
-                if (stereoFrame)
-                    GEngine->SetXRHeadLockedOverlay(true);
                 _ui->DrawHUD(*_scene.GetCamera(), camAI, _camType);
-                if (stereoFrame)
-                    GEngine->SetXRHeadLockedOverlay(false);
             }
             else if (camVehicle)
             {
@@ -2295,14 +2215,6 @@ void World::Simulate(float deltaT, bool& enableDraw)
         }
 
         const float vignetteStrength = vignetteSetting * _vrVignetteMotionFactor;
-        if (stereoFrame && renderEye == 0 && GEngine->IsStereoEyeScreenshotCapturePending())
-        {
-            LOG_INFO(Graphics,
-                     "OpenXR vignette capture: eligible={} cutscene={} speed={:.3f}m/s inputFactor={:.3f} target={:.4f} envelope={:.4f} hold={:.3f}s fading={} setting={:.3f} strength={:.4f}",
-                     vignetteEligible, vrCutsceneActive, vignetteSpeed, movementInputFactor, speedFactor,
-                     _vrVignetteMotionFactor, _vrVignetteHoldRemaining, _vrVignetteFadeActive, vignetteSetting,
-                     vignetteStrength);
-        }
         if (vignetteEligible && vignetteSetting > 0.001f)
         {
             if (vignetteStrength > 0.001f)
@@ -2344,6 +2256,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     _scene.ClearStereoLODReference();
+    _scene.ClearStereoCullCamera();
     if (stereoFrame)
     {
         GEngine->EndStereoFrame();

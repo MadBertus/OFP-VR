@@ -546,12 +546,12 @@ void UIActions::OnDraw()
     const int w = GLOB_ENGINE->Width2D();
     const int h = GLOB_ENGINE->Height2D();
 
-    // The action list is authored at the lower-right screen edge. Move its
-    // right/bottom anchors toward center and enlarge its text in stereo so it
-    // stays readable after the gameplay HUD is projected into the eye view.
+    // The action list is authored at the lower-right screen edge. Keep its
+    // stereo placement near center for readability, then nudge it 5% of the
+    // eye viewport back toward the lower-right so it clears the center view.
     const bool stereo = GEngine->IsStereoRendering();
-    const float right = stereo ? 0.5f + (_right - 0.5f) * 0.4f : _right;
-    const float bottom = stereo ? 0.5f + (_bottom - 0.5f) * 0.3f : _bottom;
+    const float right = stereo ? 0.5f + (_right - 0.5f) * 0.4f + 0.05f : _right;
+    const float bottom = stereo ? 0.5f + (_bottom - 0.5f) * 0.3f + 0.05f : _bottom;
     const float drawSize = stereo ? _size * 1.5f : _size;
     const float rowHeight = stereo ? _h * 1.5f : _h;
     const float border = stereo ? 0.0075f : 0.005f;

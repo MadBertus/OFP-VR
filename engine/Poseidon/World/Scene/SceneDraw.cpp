@@ -1546,6 +1546,7 @@ void Scene::DrawObjectsAndShadowsPass1()
             _drawMergers.Add(sObj);
         }
     }
+
     // One-shot shape census (perf campaign): triPerfDumpShapes arms this;
     // the next Pass1 logs the top repeated shapes — the instancing-candidate
     // histogram (how many draws are N copies of the same tree/fence/house).
@@ -1585,7 +1586,12 @@ void Scene::DrawObjectsAndShadowsPass1()
     }
 #endif
 
-    if (EnableObjOcc)
+    // The legacy software occlusion buffer assumes a centered, symmetric
+    // projection. Per-eye OpenXR frusta are off-center, so using that buffer
+    // can report visible geometry as hidden near the lower eye edge. Keep
+    // ordinary frustum culling active in VR and skip only this secondary test.
+    const bool useObjectOcclusion = EnableObjOcc && !GEngine->IsStereoRendering();
+    if (useObjectOcclusion)
     {
         // sort only what needs to checked/drawn for occlusion
         // this will remove especially cloudlets from occlusion testing
@@ -2144,12 +2150,14 @@ void Scene::DrawExShadow(SortObject* oi)
     Vector3Val bCenter = pos.PositionModelToWorld(bCenterM);
     // try to clip bounding sphere
     // if whole bounding sphere is out, object is already skipped
-    if (GScene->GetCamera()->IsClipped(bCenter, bRadius, 1))
+    if (GScene->GetCullingCamera().IsClipped(bCenter, bRadius, 1))
     {
         return;
     }
-    ClipFlags clipFlags = GScene->GetCamera()->MayBeClipped(bCenter, bRadius, 1);
-    if (EnableObjOcc)
+    ClipFlags clipFlags = GScene->GetCullingCamera().MayBeClipped(bCenter, bRadius, 1) |
+                          GScene->GetCamera()->MayBeClipped(bCenter, bRadius, 1);
+    const bool useObjectOcclusion = EnableObjOcc && !GEngine->IsStereoRendering();
+    if (useObjectOcclusion)
     {
         bool occluded = false;
         if (shape->CanBeOccluded())

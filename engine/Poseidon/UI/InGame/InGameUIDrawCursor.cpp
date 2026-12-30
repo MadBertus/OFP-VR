@@ -18,6 +18,7 @@
 #include <Poseidon/Core/resincl.hpp>
 
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
+#include <Poseidon/VR/XRMath.hpp>
 
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 
@@ -25,7 +26,6 @@
 #include <stdio.h>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
-#include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
@@ -35,17 +35,16 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 
+
 namespace Poseidon
 {
 
 // Size the in-game cursors are drawn at, in layout units.
 static constexpr float kCursorUnits = 32.0f;
 
-// The weapon cursor is drawn separately from the controller-driven floating
-// aim marker in DrawMouseCursor. In stereo, anchor this marker to one shared
-// point on the actual muzzle ray so each eye projects the same hit point from
-// its own camera origin. Flat mode and vehicle/non-player cursor behavior keep
-// using the legacy direction-only path.
+// Project the I-shaped reticle from the muzzle along the barrel axis. The
+// bracket uses the calibrated grip as its origin, but follows this same weapon
+// direction when available. A distant point avoids near-hit parallax in VR.
 static Vector3 WeaponCursorDirection(const Camera& camera, EntityAI* vehicle, AIUnit* unit, int weapon)
 {
     Vector3 direction = vehicle->GetWeaponDirection(weapon);
@@ -60,36 +59,8 @@ static Vector3 WeaponCursorDirection(const Camera& camera, EntityAI* vehicle, AI
         return direction;
     direction.Normalize();
 
-    constexpr float rayLength = 1000.0f;
-    Vector3 aimPoint = muzzle + direction * rayLength;
-    if (GLandscape)
-    {
-        float nearestDistance = rayLength;
-        CollisionBuffer intersections;
-        GLandscape->ObjectCollision(intersections, vehicle, nullptr, muzzle, aimPoint, 0, ObjIntersectView);
-        for (int i = 0; i < intersections.Size(); ++i)
-        {
-            const CollisionInfo& intersection = intersections[i];
-            if (!intersection.object)
-                continue;
-
-            const Vector3 hitPoint = intersection.object->WorldTransform().FastTransform(intersection.pos);
-            const float distance = (hitPoint - muzzle) * direction;
-            if (distance > 0.05f && distance < nearestDistance)
-            {
-                nearestDistance = distance;
-                aimPoint = hitPoint;
-            }
-        }
-
-        Vector3 groundPoint;
-        const float groundDistance =
-            GLandscape->IntersectWithGroundOrSea(&groundPoint, muzzle, direction, 0, nearestDistance);
-        if (groundDistance > 0.05f && groundDistance < nearestDistance)
-            aimPoint = groundPoint;
-    }
-
-    return aimPoint - camera.Position();
+    constexpr float barrelRayLength = 1000.0f;
+    return muzzle + direction * barrelRayLength - camera.Position();
 }
 
 AIUnit* GetSelectedUnit(int i);
@@ -186,37 +157,48 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
     {
         Vector3 projectionOrigin = vehicle->CameraPosition();
         Vector3 projectionDirection = newDir;
-        bool usingTrackedControllerAim = false;
-
-        // In VR the floating aim marker belongs to the right controller. The
-        // separate weapon cursor, drawn in DrawHUD from GetWeaponDirection(),
-        // continues to show where the animated muzzle is actually pointing.
-        // Keeping these two world rays separate makes controller aim and
-        // weapon aim visible at once instead of placing both markers on the
-        // muzzle ray.
+        bool hasTrackedRay = false;
+        // Keep the bracket at the calibrated grip, but align its ray to the
+        // live weapon axis. The I-shaped reticle uses the same axis from the
+        // muzzle, so both markers point to the same world direction.
         const XRInputSource& xrInput = InputSubsystem::Instance().GetXRInputSource();
         const XRHandInput& rightHand = xrInput.hands[static_cast<size_t>(XRHand::Right)];
-        if (xrInput.active && rightHand.active && rightHand.aimPoseValid && GWorld)
+        bool useGripOriginWeaponAxis = false;
+        if (xrInput.active && rightHand.active && GWorld)
         {
             const Matrix4& xrToWorld = GWorld->GetStereoBaseCameraTransform();
-            projectionOrigin = xrToWorld.FastTransform(
-                Vector3(rightHand.aimPosition[0], rightHand.aimPosition[1], rightHand.aimPosition[2]));
+            if (rightHand.gripPoseValid)
+            {
+                projectionOrigin = xrToWorld.FastTransform(
+                    Vector3(rightHand.gripPosition[0], rightHand.gripPosition[1], rightHand.gripPosition[2]));
+                const bool playerWeaponAvailable = weapon >= 0 && weapon < vehicle->NMagazineSlots() &&
+                                                   GWorld->CameraOn() == unit->GetPerson() &&
+                                                   vehicle == unit->GetPerson();
+                if (playerWeaponAvailable)
+                {
+                    projectionDirection = vehicle->GetWeaponDirection(weapon);
+                    hasTrackedRay = projectionDirection.SquareSize() > 0.000001f;
+                    useGripOriginWeaponAxis = hasTrackedRay;
+                }
+            }
 
-            // Rotate the controller's local +Z aim axis by its OpenXR
-            // quaternion, then map it through the shared XR origin. This is
-            // the same pose and basis used to place the visible controller.
-            const auto& q = rightHand.aimOrientation;
-            projectionDirection = xrToWorld.Rotate(Vector3(
-                2.0f * (q[0] * q[2] + q[3] * q[1]),
-                2.0f * (q[1] * q[2] - q[3] * q[0]),
-                1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1])));
-            usingTrackedControllerAim = projectionDirection.SquareSize() > 0.000001f;
+            // Use the runtime aim direction if the weapon ray was unavailable.
+            // Keep the grip origin when it is tracked; otherwise use the aim pose.
+            if (!hasTrackedRay && rightHand.aimPoseValid)
+            {
+                if (!rightHand.gripPoseValid)
+                {
+                    projectionOrigin = xrToWorld.FastTransform(
+                        Vector3(rightHand.aimPosition[0], rightHand.aimPosition[1], rightHand.aimPosition[2]));
+                }
+                projectionDirection = xrToWorld.Rotate(
+                    VR::RotateVectorByQuaternion(rightHand.aimOrientation, Vector3(0.0f, 0.0f, 1.0f)));
+                hasTrackedRay = projectionDirection.SquareSize() > 0.000001f;
+            }
         }
 
-        // Preserve the flat-mode fallback if a runtime has not supplied a
-        // valid tracked aim pose yet. In VR, do not replace the controller
-        // ray with the weapon ray here; the weapon marker is drawn separately.
-        if (!usingTrackedControllerAim && !strategic && weapon >= 0 &&
+        // If tracking is unavailable, use the weapon muzzle ray as the first-person fallback.
+        if (!hasTrackedRay && !strategic && weapon >= 0 &&
             GWorld->GetCameraType() == CamInternal)
         {
             projectionOrigin = vehicle->PositionModelToWorld(vehicle->GetWeaponPoint(weapon));
@@ -226,13 +208,15 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
         if (projectionDirection.SquareSize() > 0.000001f)
         {
             projectionDirection.Normalize();
-            // Use one world-space point for both eyes. If the ray hits nearby
-            // view geometry or terrain, keep the marker at that hit depth so
-            // it fuses with the door/object instead of appearing at infinity.
+            // Use one world-space point for both eyes. The tracked grip and
+            // weapon-axis path stays at long range, matching the barrel cursor
+            // and avoiding parallax from starting the same axis at the grip
+            // but snapping only this marker to a nearby surface. Other cursor
+            // paths retain their nearby object/terrain hit behavior.
             constexpr float markerRayLength = 1000.0f;
             constexpr float nearbyHitRange = 250.0f;
             Vector3 projectionPoint = projectionOrigin + projectionDirection * markerRayLength;
-            if (GLandscape)
+            if (!useGripOriginWeaponAxis && GLandscape)
             {
                 const Vector3 rayEnd = projectionOrigin + projectionDirection * nearbyHitRange;
                 float nearestDistance = nearbyHitRange;
@@ -260,25 +244,6 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
                     projectionPoint = groundPoint;
             }
             newDir = projectionPoint - camera.Position();
-
-            // Paired-eye captures already log the raw OpenXR pose and eye
-            // transforms in World.cpp. Log this final UI projection too, so
-            // the controller aim ray can be separated from weapon/muzzle
-            // alignment when diagnosing a high or drifting bracket cursor.
-            if (GEngine->IsStereoEyeScreenshotCapturePending())
-            {
-                Vector3 cameraSpacePoint = camera.GetInvTransform().Rotate(newDir);
-                float screenX = 0.0f;
-                float screenY = 0.0f;
-                if (cameraSpacePoint.Z() > 0.0001f)
-                    camera.ProjectToScreen(cameraSpacePoint, screenX, screenY);
-                LOG_INFO(Graphics,
-                         "OpenXR aim cursor capture tracked={} origin=({:.3f},{:.3f},{:.3f}) ray=({:.4f},{:.4f},{:.4f}) point=({:.3f},{:.3f},{:.3f}) screen=({:.4f},{:.4f}) cameraP=({:.3f},{:.3f},{:.3f})",
-                         usingTrackedControllerAim, projectionOrigin.X(), projectionOrigin.Y(), projectionOrigin.Z(),
-                         projectionDirection.X(), projectionDirection.Y(), projectionDirection.Z(), projectionPoint.X(),
-                         projectionPoint.Y(), projectionPoint.Z(), screenX, screenY, camera.Position().X(),
-                         camera.Position().Y(), camera.Position().Z());
-            }
         }
     }
 
@@ -342,7 +307,11 @@ bool InGameUI::DrawTargetInfo(const Camera& camera, AIUnit* unit, Vector3Par dir
     AspectSettings asp;
     GEngine->GetAspectSettings(asp);
 
-    const CursorLayout::Size cursorSize = CursorLayout::ProjectedSize(kCursorUnits, asp.leftFOV, asp.topFOV);
+    const float cursorLeftFov =
+        GEngine->IsStereoRendering() ? (camera.Left() + camera.Right()) * 0.5f : asp.leftFOV;
+    const float cursorTopFov =
+        GEngine->IsStereoRendering() ? (camera.Top() + camera.Bottom()) * 0.5f : asp.topFOV;
+    const CursorLayout::Size cursorSize = CursorLayout::ProjectedSize(kCursorUnits, cursorLeftFov, cursorTopFov);
     const float mScrH = cursorSize.h;
     const float mScrW = cursorSize.w;
 
@@ -854,7 +823,8 @@ bool InGameUI::DrawTargetInfo(const Camera& camera, AIUnit* unit, Vector3Par dir
 }
 
 void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val dir, float size, Texture* texture,
-                          float width, float height, PackedColor color, bool drawInTD, CursorTexts texts)
+                          float width, float height, PackedColor color, bool drawInTD, CursorTexts texts,
+                          bool centerOnWorldPoint)
 {
     AspectSettings asp;
     GEngine->GetAspectSettings(asp);
@@ -862,8 +832,10 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
     // eye has its own off-center projection, so size cursor markers against
     // the active eye's actual camera extents to keep them aligned with the
     // per-eye projected world point.
-    const float cursorLeftFov = GEngine->IsStereoRendering() ? camera.Left() : asp.leftFOV;
-    const float cursorTopFov = GEngine->IsStereoRendering() ? camera.Top() : asp.topFOV;
+    const float cursorLeftFov =
+        GEngine->IsStereoRendering() ? (camera.Left() + camera.Right()) * 0.5f : asp.leftFOV;
+    const float cursorTopFov =
+        GEngine->IsStereoRendering() ? (camera.Top() + camera.Bottom()) * 0.5f : asp.topFOV;
     const CursorLayout::Size drawn = CursorLayout::RescaleForFOV({width, height}, cursorLeftFov, cursorTopFov);
     width = drawn.w;
     height = drawn.h;
@@ -895,7 +867,15 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
     float coef;
     if (size > 0)
     {
-        coef = size * invSize * camera.InvLeft();
+        // The layout width above is already calibrated to the average
+        // horizontal tangent. Use that same stereo reference here instead of
+        // each eye's left tangent: OpenXR eyes can have very different left
+        // and right extents even though their total horizontal FOV is equal.
+        // Using InvLeft() made cursor icons and their attached labels change
+        // size/vertical offset between eyes, which is especially visible when
+        // two nearby command labels stack over the same vehicle.
+        const float cursorInvLeft = GEngine->IsStereoRendering() ? 1.0f / cursorLeftFov : camera.InvLeft();
+        coef = size * invSize * cursorInvLeft;
         saturate(coef, actMin, actMax);
     }
     else if (size > -0.1)
@@ -918,8 +898,14 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
         float projectedX = 0.0f;
         float projectedY = 0.0f;
         camera.ProjectToScreen(dirCam, projectedX, projectedY);
-        xScreen = projectedX - width * coef;
-        yScreen = projectedY - height * coef;
+        // World-point markers are centered on their projected point. Flat
+        // cursors keep the original centered placement; other VR UI cursors
+        // retain their lower-right hotspot within the stereo HUD layout.
+        const float legacyFlatAnchor = GEngine->IsStereoRendering() ? 1.0f : 0.5f;
+        const float anchorX = centerOnWorldPoint ? 0.5f : legacyFlatAnchor;
+        const float anchorY = centerOnWorldPoint ? 0.5f : legacyFlatAnchor;
+        xScreen = projectedX - width * coef * anchorX;
+        yScreen = projectedY - height * coef * anchorY;
         if (xScreen < 0)
         {
             xScreen = 0, visibleX = false;
@@ -947,9 +933,29 @@ void InGameUI::DrawCursor(const Camera& camera, EntityAI* vehicle, Vector3Val di
         coef = actMin;
         xMax = 1 - width * coef;
         yMax = 1 - height * coef;
-        rightEdge = dirCam.X() > 0;
-        xScreen = rightEdge ? xMax : 0;
-        saturate(yScreen, 0, yMax);
+        if (GEngine->IsStereoRendering())
+        {
+            rightEdge = dirCam.X() > 0;
+            xScreen = rightEdge ? xMax : 0;
+            saturate(yScreen, 0, yMax);
+        }
+        else
+        {
+            // Preserve the original flat-mode edge projection. Rotating the
+            // ray to the side plane keeps the arrow aligned with its target;
+            // the stereo HUD instead clamps within the active eye viewport.
+            Vector3 edgeDirection = dirCam;
+            const float edgeAngle = atan2(edgeDirection.X(), edgeDirection.Z());
+            const float sideAngle = atan2(fSign(edgeDirection.X()) * camera.Left(), 1.0f);
+            edgeDirection = Matrix3(MRotationY, edgeAngle - sideAngle) * edgeDirection;
+            rightEdge = edgeDirection.X() > 0;
+
+            const float invZ = 1.0f / edgeDirection.Z();
+            xScreen = 0.5f * (1.0f + edgeDirection.X() * invZ * camera.InvLeft() - width * coef);
+            yScreen = 0.5f * (1.0f - edgeDirection.Y() * invZ * camera.InvTop() - height * coef);
+            saturate(xScreen, 0, xMax);
+            saturate(yScreen, 0, yMax);
+        }
 
         texture = GLOB_SCENE->Preloaded(CursorOutArrow);
         visibleX = true;
@@ -1156,7 +1162,12 @@ void InGameUI::DrawHUDNonAI(const Camera& camera, Entity* vehicle, CameraType ca
             AspectSettings asp;
             GEngine->GetAspectSettings(asp);
 
-            const CursorLayout::Size cursorSize = CursorLayout::ProjectedSize(kCursorUnits, asp.leftFOV, asp.topFOV);
+            const float cursorLeftFov =
+                GEngine->IsStereoRendering() ? (camera.Left() + camera.Right()) * 0.5f : asp.leftFOV;
+            const float cursorTopFov =
+                GEngine->IsStereoRendering() ? (camera.Top() + camera.Bottom()) * 0.5f : asp.topFOV;
+            const CursorLayout::Size cursorSize =
+                CursorLayout::ProjectedSize(kCursorUnits, cursorLeftFov, cursorTopFov);
             const float mScrH = cursorSize.h;
             const float mScrW = cursorSize.w;
 
@@ -1193,6 +1204,14 @@ void InGameUI::DrawHUDNonAI(const Camera& camera, Entity* vehicle, CameraType ca
 void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
 {
     // draw overlay - called before FinishDraw
+    // Keep screen-space HUD panels on the per-eye distant UI plane. Only the
+    // world-projected cursors below use the full eye viewport.
+    const bool stereoFrame = GEngine && GEngine->IsStereoRendering();
+    if (stereoFrame)
+    {
+        GEngine->SetXRHeadLockedOverlay(false);
+    }
+
     // draw global information
     Texture* texture;
     PackedColor color;
@@ -1319,6 +1338,14 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
     if (USER_CONFIG.IsEnabled(DTClockIndicator))
     {
         DrawGroupDir(camera, group);
+    }
+
+    // DrawCursor and DrawMouseCursor convert world directions through this
+    // eye's camera into screen coordinates. They must use the full eye viewport
+    // so targets, waypoints, and aim points retain their stereo disparity.
+    if (stereoFrame)
+    {
+        GEngine->SetXRHeadLockedOverlay(true);
     }
 
     if (!canSeeTD && !USER_CONFIG.IsEnabled(DTHUD))
@@ -1689,7 +1716,8 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                         texture = GPreloadedTextures.New(CursorWeapon);
                     }
                     DrawCursor(camera, vehicle, WeaponCursorDirection(camera, vehicle, unit, weapon), -1, texture,
-                               mouseScrW, mouseScrH, cursorColor, td);
+                               mouseScrW, mouseScrH, cursorColor, td, CursorTexts(),
+                               GEngine->IsStereoRendering());
                 }
             }
         }
@@ -1765,6 +1793,11 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             GEngine->DrawLine(Line2DPixel(x2, y2, x1, y2), dragColor, dragColor);
             GEngine->DrawLine(Line2DPixel(x1, y2, x1, y1), dragColor, dragColor);
         }
+    }
+
+    if (stereoFrame)
+    {
+        GEngine->SetXRHeadLockedOverlay(false);
     }
 }
 

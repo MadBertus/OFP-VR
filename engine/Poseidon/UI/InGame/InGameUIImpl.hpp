@@ -486,7 +486,7 @@ private:
 		Vector3Val dir, float size,
 		Texture *texture, float width, float height,
 		PackedColor color, bool drawInTD,
-		CursorTexts texts = CursorTexts()
+		CursorTexts texts = CursorTexts(), bool centerOnWorldPoint = false
 	);
 	void DrawCommand(const Command &cmd, AIUnit *unit, const Camera &camera, bool td, float alpha = 1.0);
 	void BackupTargets();

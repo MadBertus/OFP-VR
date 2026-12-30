@@ -636,46 +636,6 @@ void EngineGL33::DrawTerrain(const GroundSegment* segments, size_t count, const 
 
     BeginPass(PassId::Terrain);
 
-    // Paired-eye captures include one terrain-state record per eye. These
-    // values are sampled after BeginPass rebuilt the frame constants from this eye's
-    // camera, so the log can distinguish a bad eye matrix from terrain-specific
-    // clipping/coverage when investigating roll-dependent projection reports.
-    if (_xrEyeCapturePending && _xrCurrentStereoEye >= 0 && _xrCurrentStereoEye < 2)
-    {
-        if (_xrTerrainDiagCaptureSerial != _xrEyeCaptureSerial)
-        {
-            _xrTerrainDiagCaptureSerial = _xrEyeCaptureSerial;
-            _xrTerrainDiagEyeMask = 0;
-        }
-        const uint8_t eyeBit = static_cast<uint8_t>(1u << _xrCurrentStereoEye);
-        if ((_xrTerrainDiagEyeMask & eyeBit) == 0)
-        {
-            _xrTerrainDiagEyeMask |= eyeBit;
-            const Camera* camera = GScene ? GScene->GetCamera() : nullptr;
-            if (camera)
-            {
-                const float* view = reinterpret_cast<const float*>(&_frameState.view);
-                const float* projection = reinterpret_cast<const float*>(&_frameState.projection);
-                LOG_INFO(Graphics,
-                         "OpenXR terrain capture {} eye {}: camera P=({:.4f},{:.4f},{:.4f}) D=({:.5f},{:.5f},{:.5f}) U=({:.5f},{:.5f},{:.5f}) fov L/R/U/D=({:.5f},{:.5f},{:.5f},{:.5f}) viewport={}x{} hmParams0=({:.7f},{:.4f},{:.4f},{:.4f}) landGrid={:.6f} segments={} batches={}",
-                         _xrEyeCaptureSerial, _xrCurrentStereoEye,
-                         _frameState.cameraPos[0], _frameState.cameraPos[1], _frameState.cameraPos[2],
-                         camera->Direction().X(), camera->Direction().Y(), camera->Direction().Z(),
-                         camera->DirectionUp().X(), camera->DirectionUp().Y(), camera->DirectionUp().Z(),
-                         camera->Left(), camera->Right(), camera->Top(), camera->Bottom(), _w, _h,
-                         _heightMapInvGrid, _frameState.cameraPos[0], _frameState.cameraPos[2],
-                         _frameState.cameraPos[1], t.landGrid, count, t.batches.size());
-                LOG_INFO(Graphics,
-                         "OpenXR terrain capture {} eye {} matrices: view=[{:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f}] proj=[{:.6f},{:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f},{:.6f};{:.6f},{:.6f},{:.6f},{:.6f}]",
-                         _xrEyeCaptureSerial, _xrCurrentStereoEye,
-                         view[0], view[1], view[2], view[4], view[5], view[6], view[8], view[9], view[10],
-                         projection[0], projection[1], projection[2], projection[3], projection[4],
-                         projection[5], projection[6], projection[7], projection[8], projection[9],
-                         projection[10], projection[11]);
-            }
-        }
-    }
-
     ApplyBlendMode(BlendMode::Opaque);
     ApplyDepthMode(DepthMode::Normal);
     render::pipeline::SetPolygonOffsetForDecals(false);

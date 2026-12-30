@@ -23,11 +23,12 @@ void Camera::SetPerspective(Coord cNear, Coord cFar, Coord cLeft, Coord cTop)
 }
 
 void Camera::SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
-                                    bool fullViewport, bool expandXRCullFrustum)
+                                    bool fullViewport, bool expandXRCullFrustum, Coord xrCullMargin)
 {
     _cNear = cNear, _cFar = cFar, _cLeft = left, _cRight = right, _cTop = up, _cBottom = down;
     _useFullViewport = fullViewport;
     _expandXRCullFrustum = expandXRCullFrustum;
+    _xrCullMargin = expandXRCullFrustum ? floatMax(xrCullMargin, 0.0f) : 0.0f;
     _cAddNear = cNear;
     _cAddFar = cFar;
 }
@@ -135,11 +136,19 @@ void Camera::Adjust(Engine* engine)
     const Coord topCullMargin = _expandXRCullFrustum ? 1.25f : 1.0f;
     const Coord bottomCullMargin = _expandXRCullFrustum ? 1.60f : 1.0f;
     Vector3 pl(+1, 0, _cLeft * horizontalCullMargin);
-    Vector3 pt(0, +1, _cTop * topCullMargin);
+    // ClipTop's +Y plane is the lower edge in this +Y-up camera basis.
+    // ClipBottom's -Y plane is the upper edge, so use the matching tangent
+    // for each physical side of an asymmetric OpenXR frustum.
+    Vector3 pt(0, +1, _cBottom * bottomCullMargin);
+    Vector3 pr(-1, 0, _cRight * horizontalCullMargin);
+    Vector3 pb(0, -1, _cTop * topCullMargin);
+    // IsClipped compares plane distance with an object radius, so all plane
+    // normals must be unit length. The right/bottom planes were previously
+    // left scaled by their FOV tangents, making their sphere tests too strict.
     pl.Normalize();
     pt.Normalize();
-    Vector3 pr(-1, 0, _cRight * horizontalCullMargin);
-    Vector3 pb(0, -1, _cBottom * bottomCullMargin);
+    pr.Normalize();
+    pb.Normalize();
 
     Vector3Val pos = Position();
 
@@ -185,8 +194,14 @@ void Camera::Adjust(Engine* engine)
     // minX, minY is negative
 
     Vector3 gl(+1, 0, -_cLeft * minX);
-    Vector3 gt(0, +1, -_cTop * minY);
-    Vector3 gr(-1, 0, +_cLeft * maxX);
+    // minY is the lower edge and maxY is the upper edge of the viewport.
+    Vector3 gt(0, +1, -_cBottom * minY);
+    // Guard planes use the same asymmetric eye extents as the actual clip
+    // planes above. Reusing left/top tangents for the opposite edges only
+    // works for a centered flat viewport; OpenXR eyes have independently sized
+    // left/right and up/down FOVs. A mismatched guard can incorrectly skip
+    // per-vertex clipping at an eye edge.
+    Vector3 gr(-1, 0, +_cRight * maxX);
     Vector3 gb(0, -1, +_cTop * maxY);
 
     // left: we want to find plane that goes through points:
@@ -237,28 +252,32 @@ void Camera::SetClipRange(Coord cNear, Coord cFar)
 // world space clipping
 ClipFlags Camera::IsClipped(Vector3Par point, float radius, int userPlane) const
 {
+    // Both eyes use a shared binocular visibility envelope. A full IPD of extra
+    // sphere radius prevents an object visible to one eye from being rejected
+    // by the other eye's CPU frustum test. Rasterization keeps exact eye bounds.
+    const float clipRadius = radius + XRCullMargin();
     ClipFlags clip = ClipNone;
-    if (_nClipPlane.Distance(point) <= -radius)
+    if (_nClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipFront;
     }
-    if (_fClipPlane.Distance(point) <= -radius)
+    if (_fClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipBack;
     }
-    if (_rClipPlane.Distance(point) <= -radius)
+    if (_rClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipRight;
     }
-    if (_lClipPlane.Distance(point) <= -radius)
+    if (_lClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipLeft;
     }
-    if (_tClipPlane.Distance(point) <= -radius)
+    if (_tClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipTop;
     }
-    if (_bClipPlane.Distance(point) <= -radius)
+    if (_bClipPlane.Distance(point) <= -clipRadius)
     {
         clip |= ClipBottom;
     }

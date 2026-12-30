@@ -1005,7 +1005,9 @@ void Object::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         Vector3 bCenterW = pos.PositionModelToWorld(bCenter);
         float bRadiusW = bRadius * Scale();
         const ClipFlags clipKeep = ClipUser0;
-        clipFlags &= GScene->GetCamera()->MayBeClipped(bCenterW, bRadiusW, 1) | clipKeep;
+        clipFlags &= (GScene->GetCullingCamera().MayBeClipped(bCenterW, bRadiusW, 1) |
+                      GScene->GetCamera()->MayBeClipped(bCenterW, bRadiusW, 1)) |
+                     clipKeep;
     }
 
     PoseidonAssert(forceLOD >= 0);
@@ -1498,7 +1500,8 @@ void Object::DrawPoints(int level, ClipFlags clipFlags, const FrameBase& frame)
     if (clipFlags)
     {
         // try to clip bounding sphere; if the whole sphere is out the object is already skipped
-        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
+        clipFlags &= GScene->GetCullingCamera().MayBeClipped(frame.Position(), GetRadius(), 1) |
+                     GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
     }
 
     // determine which LOD will be used
@@ -1560,7 +1563,8 @@ void Object::DrawLines(int level, ClipFlags clipFlags, const FrameBase& frame)
     if (clipFlags)
     {
         // try to clip bounding sphere; if the whole sphere is out the object is already skipped
-        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
+        clipFlags &= GScene->GetCullingCamera().MayBeClipped(frame.Position(), GetRadius(), 1) |
+                     GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
     }
 
     // determine which LOD will be used

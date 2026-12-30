@@ -89,30 +89,15 @@ class SDLEventWindow
                 {
                     constexpr Uint64 cooldownMs = 8000;
                     const Uint64 now = SDL_GetTicks();
-                    if (_hasStereoToggleAttempt && now - _lastStereoToggleAttemptTicks < cooldownMs)
+                    if (!_hasStereoToggleAttempt || now - _lastStereoToggleAttemptTicks >= cooldownMs)
                     {
-                        const Uint64 remainingMs = cooldownMs - (now - _lastStereoToggleAttemptTicks);
-                        LOG_INFO(Graphics, "OpenXR: Scroll Lock ignored during cooldown ({} ms remaining)", remainingMs);
-                    }
-                    else
-                    {
-                        LOG_INFO(Graphics, "OpenXR: Scroll Lock key-down received; requesting flat/VR toggle");
                         // Cool down on the physical key press even if the
                         // runtime rejects initialization; otherwise a held or
                         // repeatedly tapped key can recreate the failing XR
                         // instance continuously.
                         _lastStereoToggleAttemptTicks = now;
                         _hasStereoToggleAttempt = true;
-                        const bool accepted = ::Poseidon::GEngine->ToggleStereoMode();
-                        if (accepted)
-                        {
-                            LOG_INFO(Graphics, "OpenXR: toggle request accepted; 8-second cooldown started");
-                        }
-                        else
-                        {
-                            LOG_WARN(Graphics,
-                                     "OpenXR: toggle request failed; 8-second retry cooldown started; check the runtime initialization messages");
-                        }
+                        ::Poseidon::GEngine->ToggleStereoMode();
                     }
                 }
                 continue;

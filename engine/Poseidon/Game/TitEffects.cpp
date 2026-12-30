@@ -330,10 +330,10 @@ void TitleEffectBasic::Init(LODShapeWithShadow* shape, Vector3Val camera)
 void TitleEffectBasic::DrawText()
 {
     float top = 0.5 + _textYOffset;
-    // The lower text style is used for subtitles. Raise it by 10% of the
+    // The lower text style is used for subtitles. Move it down by 10% of the
     // normalized eye height only in stereo; flat mode keeps its authored spot.
     if (GEngine && GEngine->IsStereoRendering() && _textYOffset > 0.0f)
-        top -= 0.10f;
+        top += 0.10f;
     PackedColor fColor(Color(1, 1, 1, _alpha));
     const TitleShadowOffset shadow = SubtitleShadowOffset(GEngine->Width2D(), GEngine->Height2D());
     for (int i = 0; i < _texts.Size(); i++)

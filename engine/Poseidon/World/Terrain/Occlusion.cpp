@@ -94,6 +94,13 @@ bool OcclusionPoly::Clip(OcclusionPoly& res, Vector3Par normal, Coord d) const
 
 void OcclusionPoly::Clip(float cNear, float cFar, ClipFlags clip)
 {
+    // Occlusion vertices use the same scaled camera space as scene clipping:
+    // X is divided by the left tangent and Y by the up tangent. Preserve the
+    // asymmetric OpenXR right and lower extents when clipping the occluder.
+    const Camera& camera = *GScene->GetCamera();
+    const Coord rightScale = camera.Right() / camera.Left();
+    const Coord bottomScale = camera.Bottom() / camera.Top();
+
     // clip to all clip planes
     OcclusionPoly tempResult;
     OcclusionPoly* source = this;
@@ -122,14 +129,14 @@ void OcclusionPoly::Clip(float cNear, float cFar, ClipFlags clip)
     }
     if (clip & ClipRight)
     {
-        if (source->Clip(*result, Vector3(-1, 0, +1), 0))
+        if (source->Clip(*result, Vector3(-1, 0, rightScale), 0))
         {
             swap(source, result);
         }
     }
     if (clip & ClipTop)
     {
-        if (source->Clip(*result, Vector3(0, +1, +1), 0))
+        if (source->Clip(*result, Vector3(0, +1, bottomScale), 0))
         {
             swap(source, result);
         }

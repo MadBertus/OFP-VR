@@ -454,7 +454,6 @@ class Engine : public IGraphicsEngine
     virtual bool BeginStereoEye(size_t) { return false; }
     virtual bool IsStereoRendering() const { return false; }
     virtual bool IsStereoModeRequested() const { return false; }
-    virtual bool IsStereoEyeScreenshotCapturePending() const { return false; }
     virtual void EndStereoEye(size_t) {}
     virtual void DrawVRControllerModels(const Matrix4&, const XRInputSource&, const ControllerUiScene&) {}
     virtual void EndStereoFrame() {}

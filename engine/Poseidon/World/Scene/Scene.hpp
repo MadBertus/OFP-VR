@@ -190,6 +190,10 @@ class Scene
     Ref<LODShapeWithShadow> _preloaded[MaxPreloadedShape];
 
     Camera* _camera;
+    // Conservative cyclopean camera used only for CPU visibility. The active
+    // eye camera still supplies the exact projection and per-vertex clipping.
+    Camera _stereoCullCamera;
+    bool _stereoCullCameraValid = false;
     Vector3 _stereoLodReferencePosition;
     float _stereoLodReferenceScale = 0.0f;
     float _stereoLodReferenceTopScale = 0.0f;
@@ -272,6 +276,13 @@ class Scene
 
     Camera* GetCamera() { return _camera; }
     const Camera* GetCamera() const { return _camera; }
+    const Camera& GetCullingCamera() const { return _stereoCullCameraValid ? _stereoCullCamera : *_camera; }
+    void SetStereoCullCamera(const Camera& camera)
+    {
+        _stereoCullCamera = camera;
+        _stereoCullCameraValid = true;
+    }
+    void ClearStereoCullCamera() { _stereoCullCameraValid = false; }
     void SetCamera(const Camera& camera);
     void SetStereoLODReference(Vector3Par position, float scale, float topScale, bool updateQuality)
     {

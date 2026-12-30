@@ -558,14 +558,14 @@ void PolyVertices::Clip(TLVertexTable& mesh, const Camera& camera, ClipFlags cli
 
     if (clipFlags & ClipTop)
     {
-        if (source->Clip(mesh, *result, Vector3(0, +1, +1), 0, ClipTop, camera))
+        if (source->Clip(mesh, *result, Vector3(0, +1, bottomScale), 0, ClipTop, camera))
         {
             swap(source, result);
         }
     }
     if (clipFlags & ClipBottom)
     {
-        if (source->Clip(mesh, *result, Vector3(0, -1, bottomScale), 0, ClipBottom, camera))
+        if (source->Clip(mesh, *result, Vector3(0, -1, +1), 0, ClipBottom, camera))
         {
             swap(source, result);
         }
@@ -637,14 +637,14 @@ void PolyVertices::CheckClip(TLVertexTable& mesh, const Camera& camera, ClipFlag
 
     if (clipFlags & ClipTop)
     {
-        if (source->Clip(mesh, *result, Vector3(0, +1, +1), 0))
+        if (source->Clip(mesh, *result, Vector3(0, +1, bottomScale), 0))
         {
             swap(source, result);
         }
     }
     if (clipFlags & ClipBottom)
     {
-        if (source->Clip(mesh, *result, Vector3(0, -1, bottomScale), 0))
+        if (source->Clip(mesh, *result, Vector3(0, -1, +1), 0))
         {
             swap(source, result);
         }
@@ -674,8 +674,8 @@ void PolyVertices::CheckClip(TLVertexTable& mesh, const Camera& camera, ClipFlag
         PoseidonAssert(v * Vector3(0, 0, -1) + camera.ClipFar() >= -1);
         PoseidonAssert(v * Vector3(+1, 0, +1) >= -1);
         PoseidonAssert(v * Vector3(-1, 0, rightScale) >= -1);
-        PoseidonAssert(v * Vector3(0, +1, +1) >= -1);
-        PoseidonAssert(v * Vector3(0, -1, bottomScale) >= -1);
+        PoseidonAssert(v * Vector3(0, +1, bottomScale) >= -1);
+        PoseidonAssert(v * Vector3(0, -1, +1) >= -1);
     }
 }
 

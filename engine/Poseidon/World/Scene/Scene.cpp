@@ -794,6 +794,7 @@ DEFINE_FAST_ALLOCATOR(SortObject)
 void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
 {
     LODShapeWithShadow* shape = obj->GetShapeOnPos(obj->Position());
+    const Camera& cullingCamera = GetCullingCamera();
 
     // some objects may be trivially clipped
     // get rid of them ...
@@ -808,7 +809,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
 
     if (obj != GWorld->CameraOn())
     {
-        if (_camera->IsClipped(pos, radius, 1))
+        if (cullingCamera.IsClipped(pos, radius, 1))
         {
             // check if shadow is enabled
             if (shape->Special() & NoShadow)
@@ -817,7 +818,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
             }
             // some invisible objects have visible shadows
             // simple test - shadow possible
-            if (_camera->IsClipped(pos, radius + 50, 1))
+            if (cullingCamera.IsClipped(pos, radius + 50, 1))
             {
                 return;
             }
@@ -830,7 +831,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
             {
                 return;
             }
-            if (_camera->IsClipped(shadowPos, 0.5f, 1))
+            if (cullingCamera.IsClipped(shadowPos, 0.5f, 1))
             {
                 // shadow of object top is clipped
                 // check whole shadow shape
@@ -838,7 +839,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
                 float distTopBot = shadowPos.Distance(pos) * 0.5f;
                 Vector3 shadowCenter = (shadowPos + pos) * 0.5f;
                 float shadowRadius = floatMax(distTopBot, radius);
-                if (_camera->IsClipped(shadowCenter, shadowRadius, 1))
+                if (cullingCamera.IsClipped(shadowCenter, shadowRadius, 1))
                 {
                     return;
                 }
@@ -848,7 +849,8 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
     }
 
     // calculate distance
-    const Vector3& lodReferencePosition = _stereoLodReferenceValid ? _stereoLodReferencePosition : _camera->Position();
+    const Vector3& lodReferencePosition =
+        _stereoLodReferenceValid ? _stereoLodReferencePosition : _camera->Position();
     float dist2 = lodReferencePosition.Distance2Inline(pos);
 
 #if DENSITY_LOD
@@ -939,28 +941,31 @@ void Scene::CloudletForDrawing(Object* obj)
     // get rid of them ...
     Vector3Val pos = obj->Position();
     float radius = obj->GetRadius();
+    const Camera& cullingCamera = GetCullingCamera();
 
     // perform clip test
-    if (_camera->IsClipped(pos, radius, 1))
+    if (cullingCamera.IsClipped(pos, radius, 1))
     {
         return;
     }
 
-    Vector3 cPos = GScene->ScaledInvTransform() * pos;
+    Vector3 cPos = cullingCamera.GetInvTransform().FastTransform(pos);
 
     // camera plane clip test
     // perform more distant clipping than normal
     // in case of real 3d object peform normal clipping
-    float nearest = _camera->Near() * obj->CloudletClippingCoef();
-    if (cPos.Z() < nearest)
+    float nearest = cullingCamera.Near() * obj->CloudletClippingCoef();
+    if (cPos.Z() < nearest - cullingCamera.XRCullMargin())
     {
         return;
     }
 
-    float dist2 = _camera->Position().Distance2Inline(pos);
+    const Vector3& lodReferencePosition = _stereoLodReferenceValid ? _stereoLodReferencePosition : _camera->Position();
+    const float invLeft = _stereoLodReferenceValid ? 1.0f / _stereoLodReferenceScale : _camera->InvLeft();
+    float dist2 = lodReferencePosition.Distance2Inline(pos);
 
     // estimate area
-    float size2 = Square(radius * GEngine->Width() * _camera->InvLeft());
+    float size2 = Square(radius * GEngine->Width() * invLeft);
     if (size2 < dist2)
     {
         return;

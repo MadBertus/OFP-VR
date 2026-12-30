@@ -27,6 +27,7 @@ class Camera: public FrameBase
 	Coord _cRight,_cBottom; // right/down tangents (equal to left/top for centered views)
 	bool _useFullViewport = false;
 	bool _expandXRCullFrustum = false;
+	Coord _xrCullMargin = 0.0f;
 	Coord _invCTop,_invCLeft;
 
 	Coord _cAddNear,_cAddFar; // additional clipping planes
@@ -65,7 +66,9 @@ class Camera: public FrameBase
 	// tangent extents for left/right/up/down, in the engine's +Z-forward basis.
 	// expandXRCullFrustum widens CPU visibility only; the projection remains exact.
 	void SetPerspectiveOffCenter(Coord cNear, Coord cFar, Coord left, Coord right, Coord up, Coord down,
-	                             bool fullViewport = true, bool expandXRCullFrustum = false);
+	                             bool fullViewport = true, bool expandXRCullFrustum = false,
+	                             Coord xrCullMargin = 0.0f);
+	Coord XRCullMargin() const { return _expandXRCullFrustum ? _xrCullMargin : 0.0f; }
 	// Perspective from a view FOV with the engine's aspect applied —
 	// the one place aspect enters the camera (left = fov * leftFOV,
 	// top = fov * topFOV from the engine's AspectSettings).

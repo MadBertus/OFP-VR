@@ -246,9 +246,6 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                                 break;
                             }
                         }
-                        if (!teleported)
-                            LOG_DEBUG(World, "VR teleport rejected: stick=({:.2f},{:.2f}) no supported clear destination",
-                                      stickX, stickY);
                     }
                 }
             }

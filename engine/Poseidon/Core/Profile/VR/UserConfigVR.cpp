@@ -174,7 +174,7 @@ void InitializeDefaults(UserConfig& config)
     config.vrMonoscopic = false;
     config.vrHudDistanceMeters = 6.5f;
     config.vrFixedFoveation = false;
-    config.vrLogFps = true;
+    config.vrLogFps = false;
     config.vrMirrorEnabled = true;
     config.vrMirrorEye = 1;
     config.vrCaptureEyeScreenshots = true;

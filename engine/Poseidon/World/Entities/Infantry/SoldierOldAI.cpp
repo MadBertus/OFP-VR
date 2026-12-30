@@ -1000,29 +1000,6 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
                 AdjustWeapon(weapon, camType, fov, dir);
             }
 
-            // Record the nominal post-adjustment ray for VR fire. The shot
-            // still receives the weapon's normal random dispersion afterward.
-            // This helps compare the controller marker, weapon shadow, and
-            // bullet path without logging every round in a burst.
-            const auto& xr = InputSubsystem::Instance().GetXRInputSource();
-            static UITime lastVrFireTrace;
-            if (xr.active && IsLocal() && Glob.uiTime - lastVrFireTrace >= 0.5f)
-            {
-                lastVrFireTrace = Glob.uiTime;
-                const Vector3 shotOrigin = PositionModelToWorld(pos);
-                Vector3 shotDirection;
-                DirectionModelToWorld(shotDirection, dir);
-                shotDirection.Normalize();
-                const Vector3 headDirection = GScene && GScene->GetCamera()
-                                                  ? GScene->GetCamera()->Direction()
-                                                  : VZero;
-                LOG_INFO(Physics,
-                         "OpenXR fire ray: opticsMode={} cameraType={} muzzle=({:.3f},{:.3f},{:.3f}) shotD=({:.4f},{:.4f},{:.4f}) headD=({:.4f},{:.4f},{:.4f})",
-                         USER_CONFIG.vrOpticsAimMode, GWorld ? static_cast<int>(GWorld->GetCameraType()) : -1,
-                         shotOrigin.X(), shotOrigin.Y(), shotOrigin.Z(), shotDirection.X(), shotDirection.Y(),
-                         shotDirection.Z(), headDirection.X(), headDirection.Y(), headDirection.Z());
-            }
-
             fired = FireMGun(weapon, pos, dir, target);
         }
         break;

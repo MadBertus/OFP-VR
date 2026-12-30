@@ -313,13 +313,6 @@ void EngineGL33::UpdateXRInput()
                     state.uiAimPlaneHalfWidth = planeHalfWidth;
                     state.uiAimPlaneHalfHeight = planeHalfHeight;
                     state.uiAimRayValid = true;
-                    static bool loggedPointer = false;
-                    if (!loggedPointer)
-                    {
-                        LOG_INFO(Graphics, "OpenXR GL: active-hand UI ray at ({:.3f}, {:.3f})", state.uiPointerX,
-                                 state.uiPointerY);
-                        loggedPointer = true;
-                    }
                 }
             }
         }

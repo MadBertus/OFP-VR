@@ -582,12 +582,17 @@ void DisplayUnitInfo::PositionWeaponStatusForVR(bool stereo)
         return;
     }
 
-    // Soldier weapon status is authored in the top-left corner; the action
-    // menu is bottom-right. Move the whole panel right and down toward center
-    // in stereo, and rebuild from the resource anchors every frame.
+    // Soldier weapon status is authored in the top-left corner. Move it toward
+    // center in stereo, then nudge its anchors 5% of the eye viewport outward
+    // so it does not crowd the central view. Rebuild from resource anchors each
+    // frame to avoid accumulating the adjustment.
     const auto moveTowardCenter = [stereo](float x)
     {
-        return stereo ? 0.5f + (x - 0.5f) * 0.4f : x;
+        if (!stereo)
+            return x;
+
+        const float side = x < 0.5f ? -1.0f : 1.0f;
+        return 0.5f + (x - 0.5f) * 0.4f + side * 0.05f;
     };
     if (background)
         background->SetPos(moveTowardCenter(_backgroundBaseX), moveTowardCenter(_backgroundBaseY),

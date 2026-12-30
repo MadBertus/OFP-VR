@@ -3,7 +3,6 @@
 #include <PoseidonGL33/VR/OpenXRAdapterSettings.hpp>
 
 #include <Poseidon/Core/Config/UserConfig.hpp>
-#include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Shared/PNGWriter.hpp>
@@ -23,8 +22,6 @@ using OpenXRAdapterMath::PositiveTangent;
 using OpenXRAdapterMath::Rotate;
 using OpenXRAdapterMath::ToCWR;
 using OpenXRAdapterSettings::HudPlaneDistance;
-using OpenXRAdapterSettings::kHudPlaneMaxDistance;
-using OpenXRAdapterSettings::kHudPlaneMinDistance;
 using OpenXRAdapterSettings::kHudPlaneReferenceDistance;
 
 namespace
@@ -84,7 +81,6 @@ bool EngineGL33::ToggleStereoMode()
     if (_xrEyeCapturePending)
     {
         ++_xrEyeCaptureSerial;
-        LOG_INFO(Graphics, "OpenXR GL: queued paired eye screenshot capture {}", _xrEyeCaptureSerial);
     }
     return true;
 }
@@ -97,7 +93,6 @@ bool EngineGL33::QueueStereoEyeScreenshotCapture()
     _xrEyeCapturePending = true;
     _xrEyeCaptureMask = 0;
     ++_xrEyeCaptureSerial;
-    LOG_INFO(Graphics, "OpenXR GL: left trigger queued paired eye screenshot capture {}", _xrEyeCaptureSerial);
     return true;
 }
 
@@ -121,12 +116,6 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
         _xrOriginPose.position.y = (_xrEyes[0].pose.position.y + _xrEyes[1].pose.position.y) * 0.5f;
         _xrOriginPose.position.z = (_xrEyes[0].pose.position.z + _xrEyes[1].pose.position.z) * 0.5f;
         _xrOriginPoseValid = true;
-        LOG_INFO(Graphics,
-                 "OpenXR GL: LOCAL tracking origin anchored at eye midpoint P=({:.4f},{:.4f},{:.4f}) "
-                 "Q=({:.5f},{:.5f},{:.5f},{:.5f}); no physical floor offset is applied",
-                 _xrOriginPose.position.x, _xrOriginPose.position.y, _xrOriginPose.position.z,
-                 _xrOriginPose.orientation.x, _xrOriginPose.orientation.y, _xrOriginPose.orientation.z,
-                 _xrOriginPose.orientation.w);
     }
 
     const XrQuaternionf originInverse = Inverse(_xrOriginPose.orientation);
@@ -207,15 +196,6 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
         monoQuadPose.position = {hudHeadPosition.x + quadOffset.X(), hudHeadPosition.y + quadOffset.Y(),
                                  hudHeadPosition.z + quadOffset.Z()};
         _openXR.SetMonoscopicQuadLayer(monoQuadPose, quadWidth, quadHeight);
-        static bool loggedMonoQuad = false;
-        if (!loggedMonoQuad)
-        {
-            LOG_INFO(Graphics,
-                     "OpenXR GL: monoscopic image submitted as a finite quad at {:.2f} m, size=({:.2f},{:.2f}) m, "
-                     "eye-plane bounds X=({:.3f},{:.3f}) Y=({:.3f},{:.3f})",
-                     hudDistance, quadWidth, quadHeight, minX, maxX, minY, maxY);
-            loggedMonoQuad = true;
-        }
     }
     else
     {
@@ -251,20 +231,6 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
         view.width = static_cast<int>(xr.width);
         view.height = static_cast<int>(xr.height);
 
-        static bool loggedStereoProjection = false;
-        if (!loggedStereoProjection && eye == views.size() - 1)
-        {
-            LOG_INFO(Graphics,
-                     "OpenXR GL: stereo projection L eye tangents=({:.4f},{:.4f},{:.4f},{:.4f}) R eye "
-                     "tangents=({:.4f},{:.4f},{:.4f},{:.4f}) eyeSize={}x{}",
-                     PositiveTangent(_xrEyes[0].fov.angleLeft), PositiveTangent(_xrEyes[0].fov.angleRight),
-                     PositiveTangent(_xrEyes[0].fov.angleUp), PositiveTangent(_xrEyes[0].fov.angleDown),
-                     PositiveTangent(_xrEyes[1].fov.angleLeft), PositiveTangent(_xrEyes[1].fov.angleRight),
-                     PositiveTangent(_xrEyes[1].fov.angleUp), PositiveTangent(_xrEyes[1].fov.angleDown), view.width,
-                     view.height);
-            loggedStereoProjection = true;
-        }
-
         // Render the screen-sized legacy HUD on the configured head-locked plane.
         // Preserve the physical screen size from the previous 2 m placement,
         // so the menu occupies one quarter of its old angular width and height.
@@ -297,19 +263,6 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
         _xrHudProjectionOffset[eye][0] =
             (left - right) / horizontalSum - eyeLocal.X() * 2.0f / (hudDistance * horizontalSum);
         _xrHudProjectionOffset[eye][1] = (down - up) / verticalSum - eyeLocal.Y() * 2.0f / (hudDistance * verticalSum);
-    }
-    static bool loggedHudPlane = false;
-    if (!loggedHudPlane)
-    {
-        LOG_INFO(
-            Graphics,
-            "OpenXR GL: HUD plane distance={:.1f} m (clamped range {:.1f}-{:.1f}), reference={:.1f} m, scale "
-            "left=({:.4f},{:.4f}) right=({:.4f},{:.4f}), offsets left=({:.4f},{:.4f}) right=({:.4f},{:.4f}), mono={}",
-            hudDistance, kHudPlaneMinDistance, kHudPlaneMaxDistance, kHudPlaneReferenceDistance,
-            _xrHudProjectionScale[0][0], _xrHudProjectionScale[0][1], _xrHudProjectionScale[1][0],
-            _xrHudProjectionScale[1][1], _xrHudProjectionOffset[0][0], _xrHudProjectionOffset[0][1],
-            _xrHudProjectionOffset[1][0], _xrHudProjectionOffset[1][1], USER_CONFIG.vrMonoscopic);
-        loggedHudPlane = true;
     }
     return true;
 }
@@ -401,17 +354,10 @@ void EngineGL33::EndStereoEye(size_t eye)
         if (captured)
         {
             _xrEyeCaptureMask |= static_cast<uint8_t>(1u << eye);
-            LOG_INFO(Graphics, "OpenXR GL: saved {} eye screenshot {} ({}x{})", eye == 0 ? "left" : "right", path,
-                     _xrEyes[eye].width, _xrEyes[eye].height);
-        }
-        else
-        {
-            LOG_WARN(Graphics, "OpenXR GL: failed to save {} eye screenshot {}", eye == 0 ? "left" : "right", path);
         }
         if (_xrEyeCaptureMask == 0x3)
         {
             _xrEyeCapturePending = false;
-            LOG_INFO(Graphics, "OpenXR GL: paired eye screenshot capture {} complete", _xrEyeCaptureSerial);
         }
     }
     // Keep a configurable desktop mirror while VR is active. This copy is a
@@ -465,7 +411,6 @@ void EngineGL33::EndStereoEye(size_t eye)
             glEnable(GL_SCISSOR_TEST);
         SDL_GL_SwapWindow(_sdlWindow);
         _xrDesktopMirrorBlackened = true;
-        LOG_INFO(Graphics, "OpenXR desktop eye mirror disabled; cleared the desktop window");
     }
     // Keep eye 0 acquired until eye 1 has copied its finished mono image.
     // EndStereoFrame releases it once both views are ready.

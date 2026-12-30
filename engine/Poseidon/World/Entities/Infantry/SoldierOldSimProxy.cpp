@@ -16,6 +16,7 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/Math3DP.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
+#include <Poseidon/VR/XRMath.hpp>
 #include <Poseidon/Foundation/Memory/FastAlloc.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
@@ -1390,20 +1391,10 @@ void Man::Animate(int level)
 
                 Matrix4& handMatrix = matrix[handBone];
                 const Matrix4 animatedHand = handMatrix;
-                const float qx = tracked.gripOrientation[0];
-                const float qy = tracked.gripOrientation[1];
-                const float qz = tracked.gripOrientation[2];
-                const float qw = tracked.gripOrientation[3];
-                const auto rotate = [qx, qy, qz, qw](const Vector3& v) {
-                    return Vector3((1 - 2 * (qy * qy + qz * qz)) * v.X() + 2 * (qx * qy - qw * qz) * v.Y() +
-                                       2 * (qx * qz + qw * qy) * v.Z(),
-                                   2 * (qx * qy + qw * qz) * v.X() + (1 - 2 * (qx * qx + qz * qz)) * v.Y() +
-                                       2 * (qy * qz - qw * qx) * v.Z(),
-                                   2 * (qx * qz - qw * qy) * v.X() + 2 * (qy * qz + qw * qx) * v.Y() +
-                                       (1 - 2 * (qx * qx + qy * qy)) * v.Z());
-                };
-                const Vector3 controllerForward = cameraAnchor.Rotate(rotate(Vector3(0, 0, 1)));
-                const Vector3 controllerUp = cameraAnchor.Rotate(rotate(Vector3(0, 1, 0)));
+                const Vector3 controllerForward = cameraAnchor.Rotate(
+                    VR::RotateVectorByQuaternion(tracked.gripOrientation, Vector3(0.0f, 0.0f, 1.0f)));
+                const Vector3 controllerUp = cameraAnchor.Rotate(
+                    VR::RotateVectorByQuaternion(tracked.gripOrientation, Vector3(0.0f, 1.0f, 0.0f)));
                 Vector3 forwardWorld = controllerForward;
                 Vector3 upWorld = controllerUp;
                 if (hand == 1)

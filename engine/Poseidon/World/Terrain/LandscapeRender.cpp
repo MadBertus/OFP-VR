@@ -66,12 +66,15 @@ void Landscape::DrawMesh(Scene& scene, TLVertexTable& table, const Shape& vMesh,
     float bRadius = vMesh.BSphereRadius();
 
     // Point3 bCenterView(VFastTransform,GScene->ScaledInvTransform(),bCenter);
-    if (scene.GetCamera()->IsClipped(bCenter, bRadius, 1))
+    if (scene.GetCullingCamera().IsClipped(bCenter, bRadius, 1))
     {
         GTerrainProfile.drawMeshClipped++;
         return;
     }
-    ClipFlags clip = scene.GetCamera()->MayBeClipped(bCenter, bRadius, 1);
+    // Keep clip work enabled if either the common stereo envelope or active
+    // eye may need it. DrawMesh still tests vertices against the exact eye.
+    ClipFlags clip = scene.GetCullingCamera().MayBeClipped(bCenter, bRadius, 1) |
+                     scene.GetCamera()->MayBeClipped(bCenter, bRadius, 1);
     ClipFlags andClip = ClipNone;
     ClipFlags orClip = table.CheckClipping(*scene.GetCamera(), clip, andClip);
     if (andClip & ClipAll)
@@ -1174,7 +1177,7 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
                     Vector3Val bCenter = shape->BSphereCenter() + seg->Offset();
                     float bRadius = shape->BSphereRadius();
 
-                    bool isClipped = scene.GetCamera()->IsClipped(bCenter, bRadius, 1);
+                    bool isClipped = scene.GetCullingCamera().IsClipped(bCenter, bRadius, 1);
                     if (!isClipped)
                     {
                         Vector3 offset = seg->Offset() + Vector3(0, _seaLevelWave, 0);
@@ -1470,27 +1473,6 @@ void Landscape::DrawGroundInstanced(const LandBegEnd& bigRect, Scene& scene)
         g_segInstances.push_back(s);
     }
 
-    if (GEngine->IsStereoRendering() && GEngine->IsStereoEyeScreenshotCapturePending())
-    {
-        int segXMin = 0, segXMax = 0, segZMin = 0, segZMax = 0;
-        if (!g_visibleSegments.empty())
-        {
-            segXMin = segXMax = g_visibleSegments.front().xBeg;
-            segZMin = segZMax = g_visibleSegments.front().zBeg;
-            for (const VisibleSegment& segment : g_visibleSegments)
-            {
-                segXMin = std::min(segXMin, segment.xBeg);
-                segXMax = std::max(segXMax, segment.xBeg);
-                segZMin = std::min(segZMin, segment.zBeg);
-                segZMax = std::max(segZMax, segment.zBeg);
-            }
-        }
-        LOG_INFO(World,
-                 "OpenXR terrain coverage: bounded cells x=[{},{}), z=[{},{}), drawn segments={} x=[{},{}] z=[{},{}], segmentSize={}, landGrid={:.6f}",
-                 bigRect.xBeg, bigRect.xEnd, bigRect.zBeg, bigRect.zEnd, g_visibleSegments.size(), segXMin,
-                 segXMax, segZMin, segZMax, LandSegmentSize, _landGrid);
-    }
-
     if (g_segInstances.empty())
     {
         return;
@@ -1564,7 +1546,7 @@ void Landscape::DrawGround(const LandBegEnd& bigRect, Scene& scene, const Ground
                     Vector3Val bCenter = shape->BSphereCenter() + seg->Offset();
                     float bRadius = shape->BSphereRadius();
 
-                    if (!scene.GetCamera()->IsClipped(bCenter, bRadius, 1))
+                    if (!scene.GetCullingCamera().IsClipped(bCenter, bRadius, 1))
                     {
                         // select only most important light
                         LightList work(true);
@@ -1682,13 +1664,6 @@ void Landscape::DrawHorizont(Scene& scene)
         const float stereoBottomExtent = floatMax(0.0f, -floatMin(leftBottomRayY, rightBottomRayY)) + 0.02f;
         lowerViewExtent = floatMax(extendDown, stereoBottomExtent);
 
-        if (GEngine->IsStereoEyeScreenshotCapturePending())
-        {
-            LOG_INFO(Graphics,
-                     "OpenXR horizon coverage: left/right/up/down=({:.5f},{:.5f},{:.5f},{:.5f}) bottomRayY=({:.5f},{:.5f}) extentsX=({:.2f},{:.2f}) lower={:.5f}",
-                     camera->Left(), camera->Right(), camera->Top(), camera->Bottom(), leftBottomRayY,
-                     rightBottomRayY, negX, posX, lowerViewExtent);
-        }
     }
     float botY = -cameraAbove - lowerViewExtent * backZ;
 
@@ -2023,7 +1998,7 @@ void Landscape::DrawClouds(Scene& scene)
 
     // Vector3Val pos=camera.Position();
     LandBegEnd skyBegEnd;
-    CalculBoundingRect(skyBegEnd, camera, SKY_Z, SKY_GRID);
+    CalculBoundingRect(skyBegEnd, scene.GetCullingCamera(), SKY_Z, SKY_GRID);
     if (GEngine && GEngine->IsStereoRendering())
     {
         // Cloud candidates are tiled at a much coarser scale than terrain.
@@ -2142,7 +2117,7 @@ void Landscape::DrawClouds(Scene& scene)
 
                 // note: radius is constant for all clouds of given type
                 float radius = object->GetRadius();
-                if ((camera.IsClipped(pos, radius, 1) & ~ClipBack) == ClipNone)
+                if ((scene.GetCullingCamera().IsClipped(pos, radius, 1) & ~ClipBack) == ClipNone)
                 {
                     // no LOD for clouds
                     object->Draw(0, ClipAll & ~ClipBack, *object);
@@ -2191,22 +2166,13 @@ void Landscape::Draw(Scene& scene)
 
     // project points limiting viewpoint
     LandBegEnd begEnd;
-    CalculBoundingRect(begEnd, *scene.GetCamera(), scene.GetFogMaxRange(), _landGrid);
+    CalculBoundingRect(begEnd, scene.GetCullingCamera(), scene.GetFogMaxRange(), _landGrid);
 
     // use only rough rectangles - no generalization
     begEnd.xBeg &= ~(LandSegmentSize - 1);
     begEnd.zBeg &= ~(LandSegmentSize - 1);
     begEnd.xEnd = (begEnd.xEnd + (LandSegmentSize - 1)) & ~(LandSegmentSize - 1);
     begEnd.zEnd = (begEnd.zEnd + (LandSegmentSize - 1)) & ~(LandSegmentSize - 1);
-    if (GEngine && GEngine->IsStereoRendering() && GEngine->IsStereoEyeScreenshotCapturePending())
-    {
-        const Camera& camera = *scene.GetCamera();
-        const Vector3 position = camera.Position();
-        LOG_INFO(World,
-                 "OpenXR terrain frustum bounds: camera P=({:.4f},{:.4f},{:.4f}) far={:.1f} fov L/R/U/D=({:.5f},{:.5f},{:.5f},{:.5f}) grid={:.6f} cells x=[{},{}), z=[{},{})",
-                 position.X(), position.Y(), position.Z(), scene.GetFogMaxRange(), camera.Left(), camera.Right(),
-                 camera.Top(), camera.Bottom(), _landGrid, begEnd.xBeg, begEnd.xEnd, begEnd.zBeg, begEnd.zEnd);
-    }
     // detect overflow
     // limits correspond to 13000 km
     // any larger coordinates must mean some kind of error

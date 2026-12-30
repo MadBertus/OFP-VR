@@ -53,35 +53,6 @@ void EngineGL33::DrawVRControllerModels(const Matrix4& cameraTransform, const Po
                 // and weapon only; applying that large weapon-facing rotation
                 // to the controller model makes it start at the wrong angle and
                 // exaggerates every tracked turn.
-                if (_xrEyeCapturePending && _xrCurrentStereoEye == 0)
-                {
-                    const XrQuaternionf gripOrientation{target.gripOrientation[0], target.gripOrientation[1],
-                                                        target.gripOrientation[2], target.gripOrientation[3]};
-                    const XrQuaternionf modelOrientation{
-                        target.renderModelOrientation[0], target.renderModelOrientation[1],
-                        target.renderModelOrientation[2], target.renderModelOrientation[3]};
-                    const Vector3 modelDelta(target.renderModelPosition[0] - target.gripPosition[0],
-                                             target.renderModelPosition[1] - target.gripPosition[1],
-                                             target.renderModelPosition[2] - target.gripPosition[2]);
-                    const Vector3 modelDeltaInGrip = Rotate(Inverse(gripOrientation), modelDelta);
-                    const XrQuaternionf modelRotationInGrip = Multiply(Inverse(gripOrientation), modelOrientation);
-                    LOG_INFO(Graphics,
-                             "OpenXR capture controller {} model-relative-to-grip P=({:.3f},{:.3f},{:.3f}) "
-                             "Q=({:.3f},{:.3f},{:.3f},{:.3f})",
-                             hand, modelDeltaInGrip.X(), modelDeltaInGrip.Y(), modelDeltaInGrip.Z(),
-                             modelRotationInGrip.x, modelRotationInGrip.y, modelRotationInGrip.z,
-                             modelRotationInGrip.w);
-                    LOG_INFO(
-                        Graphics,
-                        "OpenXR capture controller {} gripP=({:.3f},{:.3f},{:.3f}) gripQ=({:.3f},{:.3f},{:.3f},{:.3f}) "
-                        "modelP=({:.3f},{:.3f},{:.3f}) modelQ=({:.3f},{:.3f},{:.3f},{:.3f})",
-                        hand, target.gripPosition[0], target.gripPosition[1], target.gripPosition[2],
-                        target.gripOrientation[0], target.gripOrientation[1], target.gripOrientation[2],
-                        target.gripOrientation[3], target.renderModelPosition[0], target.renderModelPosition[1],
-                        target.renderModelPosition[2], target.renderModelOrientation[0],
-                        target.renderModelOrientation[1], target.renderModelOrientation[2],
-                        target.renderModelOrientation[3]);
-                }
             }
             else
             {

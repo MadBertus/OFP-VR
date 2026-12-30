@@ -6,6 +6,102 @@ summarizes the changes to CWR-CE through the 0.103-era source state.
 The inherited engine/game compatibility version stays
 CWR-CE 3.05; OFP-VR has its own version sequence.
 
+0.133 Alpha
+-----------
+- Update the release README and known-issues list for the current Windows x64
+  build, and document that controller models are not part of the package.
+- Build and deploy OFP-VR 0.133 Alpha and OpenAL32.dll to Remastered. The
+  executable reports the expected CWR-CE 3.05 and OFP-VR 0.133 versions.
+- Prepare the Windows x64 drop-in package and publish the source and build
+  artifacts as the v0.133 GitHub release.
+
+0.132 Alpha
+-----------
+- Replace oversized encoding-corrupted comments in `CMakeLists.txt`; the
+  file shrank from 79,390,191 bytes to about 21 KB, and CMake configuration
+  now completes in seconds.
+- Build the Windows x64 target with CMake and Ninja. `OFP-VR.exe --version`
+  reports CWR-CE 3.05 and OFP-VR 0.132 Alpha.
+- Deploy `OFP-VR.exe` and `OpenAL32.dll` to `Remastered`; build automation
+  clears prior logs, eye captures, and crash dumps after copying.
+
+Source review follow-up after 0.131
+-----------------------------------
+- Remove temporary OpenXR render, cursor, capture, and rejected-teleport
+  diagnostics. Turn periodic VR FPS logging off by default while retaining the
+  eye-pair capture feature and its explicit FPS logging option.
+- Keep the bracket marker at the calibrated right-hand grip and align it to
+  the current weapon axis. Restore the original off-screen cursor projection
+  in flat mode while retaining the stereo HUD path.
+- Move shared OpenXR quaternion-vector rotation math into `Poseidon/VR`; leave
+  gameplay and rendering call sites in their owning engine modules.
+
+0.131 Alpha
+-----------
+- Keep the bracket cursor's origin at the calibrated right-hand grip and project it along the current weapon axis, so it aligns with the vertical barrel cursor while remaining hand-origin based. Keep the I-shaped cursor and firing direction unchanged.
+- Keep the grip-origin bracket on a long projection ray instead of snapping it to a nearby surface; this avoids parallax between it and the muzzle cursor.
+- Use one shared stereo FOV scale for cursor icons and their attached labels, keeping stacked waypoint labels such as MOUNT and LEADER vertically consistent between eyes.
+- Extend capture-triggered stereo object diagnostics through per-eye LOD selection and final draw-queue filtering, including shape, position, LODs, clip flags, and queue status for central houses and vegetation.
+- Build and deploy OFP-VR 0.131 Alpha and OpenAL32.dll to Remastered.
+- Launch OFP-VR with `--vr` in Monado, save a 896×1007 eye pair from the main menu, and hold about 60 FPS for roughly one minute; a mission scene was not exercised.
+
+0.130 Alpha
+-----------
+- Drive the bracket cursor from the calibrated right-hand grip and a cached hand-local weapon mount direction, so the existing hand calibration determines its orientation without a separate cursor offset setting. Keep the vertical I-shaped reticle on the live weapon muzzle direction.
+- Use one shared stereo FOV scale for cursor icons and their attached labels, keeping stacked waypoint labels such as MOUNT and LEADER vertically consistent between eyes.
+- Add capture-triggered object-level diagnostics for central stereo candidates, including shape name, per-eye/shared clip masks, and whether each object survives the world-stage candidate checks. This targets the reported house mismatch in pair 12.
+- Build and deploy OFP-VR 0.130 Alpha and OpenAL32.dll to Remastered.
+
+0.129 Alpha
+-----------
+- Keep object, terrain, and shadow CPU clip decisions in the shared stereo visibility envelope. Combine the shared and active-eye clip masks so geometry needed by either eye still reaches exact per-eye vertex clipping.
+- Add capture-triggered diagnostics for object-list clip-mask differences between the shared culling frustum and each eye.
+- Keep the bracket cursor on OpenXR's explicit controller aim pose; the grip pose's local forward axis is not the controller pointing axis. Paired captures show the tested controller aim and weapon muzzle axes differ by about 21 degrees, so the two cursors remain independently sourced.
+- Build and deploy OFP-VR 0.129 Alpha and OpenAL32.dll to Remastered.
+
+0.128 Alpha
+-----------
+- Use one conservative cyclopean culling frustum across both OpenXR eyes for objects, clouds, and terrain candidate bounds. The stereo render still uses the runtime's exact asymmetric projection per eye.
+- Center the I-shaped weapon reticle on the muzzle ray, size aiming markers from the complete per-eye FOV extents, and log the barrel cursor's per-eye screen projection during captures.
+- Build and deploy the Windows x64 OFP-VR executable and OpenAL32.dll to Remastered. Headset validation is pending.
+
+0.127 Alpha
+-----------
+- Project the vertical I-shaped weapon reticle along the actual muzzle axis;
+  keep the bracket-shaped floating marker on the right controller's OpenXR aim
+  ray.
+- Expand CPU stereo culling by the measured left/right eye separation, so an
+  object visible to one eye is not rejected by the other. Keep per-eye render
+  projections exact, and use the shared stereo LOD reference for cloudlet size
+  decisions.
+- Confirm group command panels and radio/title overlays use the per-eye UI
+  plane. Build and deploy OFP-VR 0.127 Alpha to Remastered.
+
+0.126 Alpha
+-----------
+- Keep 2D HUD panels on the per-eye UI plane and draw world-projected
+  target/waypoint/aim cursors in the full eye viewport, preserving their stereo
+  disparity while restoring eye offsets to the action menu, weapon status, and
+  hint.
+- Move the already stereo-projected subtitle position down by 10% of eye height.
+- Build and deploy OFP-VR 0.126 Alpha and OpenAL32.dll to Remastered.
+
+0.125 Alpha
+-----------
+- Correct the lower eye-frustum boundary to use OpenXR's downward FOV
+  tangent, and the upper boundary to use the upward tangent. Apply the same
+  asymmetric limits in camera culling, fast vertex classification, polygon
+  clipping, guard planes, and occlusion polygon clipping.
+- Normalize all four camera side-plane normals before sphere-versus-plane
+  comparisons. The right and lower planes were previously scaled by their FOV
+  tangents, making the sphere culler reject intersecting models too early.
+- Skip the legacy centered software object-occlusion test during stereo
+  rendering. Its symmetric screen buffer does not match OpenXR's off-center
+  eye projection and can falsely hide models near the lower view. Flat-mode
+  object occlusion remains enabled.
+- Build and deploy OFP-VR 0.125 Alpha and OpenAL32.dll to Remastered. The build
+  completed; headset validation of the lower-view model visibility remains.
+
 0.124 Alpha
 -----------
 - Use one eased movement-vignette envelope for player locomotion and authored

@@ -69,7 +69,7 @@ class UserConfig
     bool vrMonoscopic = false;           // render the same centered view to both eyes
     float vrHudDistanceMeters = 6.5f;    // distance of the head-locked VR HUD plane
     bool vrFixedFoveation = false;       // fixed centered foveation if runtime supports it
-    bool vrLogFps = true;                // write a periodic rendered VR frame rate to the game log
+    bool vrLogFps = false;               // optional periodic VR frame-rate logging
     bool vrMirrorEnabled = true;         // show a desktop copy of one OpenXR eye
     int vrMirrorEye = 1;                 // 0 = left, 1 = right
     bool vrCaptureEyeScreenshots = true; // save one left/right image pair after entering VR

@@ -1192,11 +1192,13 @@ __forceinline ClipFlags NeedsClippingInline(Vector3Par point, const Camera& came
         flags |= ClipRight; // right clipping plane
     }
 
-    if (point.Z() < -point.Y())
+    // ScaledInvTransform normalizes Y by the up tangent. ClipTop names the
+    // lower screen edge in this +Y-up basis, so that edge uses down/up.
+    if (point.Z() * bottomScale < -point.Y())
     {
         flags |= ClipTop; // top clipping plane
     }
-    if (point.Z() * bottomScale < point.Y())
+    if (point.Z() < point.Y())
     {
         flags |= ClipBottom; // bottom clipping plane
     }

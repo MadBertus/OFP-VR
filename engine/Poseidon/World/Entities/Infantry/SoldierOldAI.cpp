@@ -521,7 +521,8 @@ Vector3 Man::GetWeaponRelDirection(int weapon) const
             // controller rotation.
             Matrix4 animTrans = AnimateProxyMatrix(level, proxy);
             const auto& xr = InputSubsystem::Instance().GetXRInputSource();
-            if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
+            if (weapon == _currentWeapon && IsSelectedWeaponInHand() && USER_CONFIG.vrOpticsAimMode == 1 &&
+                !BinocularSelected() && xr.active &&
                 GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
                 GScene->GetCamera())
             {
@@ -686,7 +687,8 @@ Vector3 Man::GetWeaponPoint(int weapon) const
             const MuzzleType* muzzle = GetMagazineSlot(weapon)._muzzle;
             Vector3Val pos = muzzle->_muzzlePos;
 
-            if (weapon == _currentWeapon && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active &&
+            if (weapon == _currentWeapon && IsSelectedWeaponInHand() && USER_CONFIG.vrOpticsAimMode == 1 &&
+                !BinocularSelected() && xr.active &&
                 GWorld && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene &&
                 GScene->GetCamera())
             {

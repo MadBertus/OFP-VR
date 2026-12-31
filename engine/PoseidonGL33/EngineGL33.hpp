@@ -391,8 +391,13 @@ class EngineGL33 : public Engine
     int _xrPreviousWidth = 0;
     int _xrPreviousHeight = 0;
     bool _xrStereoFramePresented = false;
+    // Engine and texture-bank frame statistics are updated once per OpenXR
+    // submission, not once for each eye pass.
+    bool _xrStereoFrameStatsPending = false;
+    bool _xrStereoTextFrameOpen = false;
     bool _xrDesktopMirrorBlackened = false;
     bool _xrEyeCapturePending = false;
+    int _xrEyeCaptureMode = 0;
     uint8_t _xrEyeCaptureMask = 0;
     uint32_t _xrEyeCaptureSerial = 0;
     bool _xrOriginPoseValid = false;
@@ -702,6 +707,7 @@ class EngineGL33 : public Engine
     void FinishDraw() override;
     void NextFrame() override;
     bool BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views) override;
+    void SetStereoProjectionScale(float scale) override;
     bool BeginStereoEye(size_t eye) override;
     bool IsStereoRendering() const override { return _xrCurrentStereoEye >= 0; }
     bool IsStereoModeRequested() const override { return _openXR.IsRequested(); }
@@ -712,6 +718,7 @@ class EngineGL33 : public Engine
     void EndStereoFrame() override;
     void SetXRHeadLockedOverlay(bool enabled) override;
     void SetXRHeadLockedOverlayTransform(float offsetX, float offsetY, float scale) override;
+    void SetXRHeadLockedOverlayForwardRay() override;
     bool ToggleStereoMode() override;
     bool QueueStereoEyeScreenshotCapture() override;
     void UpdateXRInput() override;

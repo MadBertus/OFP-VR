@@ -13,6 +13,8 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace Poseidon
 {
@@ -74,6 +76,24 @@ class RscDisplayInterrupt
 };
 
 class RscOptionsPageVRSettings: RscOptionsPageScrollList {};
+class RscOptionsPageVRComfortSettings: RscOptionsPageScrollList {};
+class RscOptionsPageVRMovementSettings: RscOptionsPageScrollList {};
+class RscOptionsPageVRSettingsMenu
+{
+    controls[]={"NavVRGeneral","NavVRMovement","NavVRComfort","NavVRBack"};
+    class NavVRGeneral: OptIdxMenuItem { idc=1120; y=0.280000; text="General"; };
+    class NavVRMovement: OptIdxMenuItem { idc=1122; y=0.390000; text="Movement"; };
+    class NavVRComfort: OptIdxMenuItem { idc=1121; y=0.500000; text="Comfort"; };
+    class NavVRBack: OptIdxMenuItem { idc=1123; y=0.610000; text="Back"; };
+};
+
+// Keep the options index at its original eight rows. VR settings opens the
+// separate category page above.
+class RscOptionsPageIndex
+{
+    // OFP-VR options index layout v4: the original list has one VR entry.
+    controls[]={"NavAudio","NavDisplay","NavGraphics","NavGame","NavControls","NavDifficulty","NavCredits","NavClose"};
+};
 )VRRESOURCE";
     resource.flush();
     if (!resource)
@@ -85,22 +105,164 @@ class RscOptionsPageVRSettings: RscOptionsPageScrollList {};
     return true;
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> FindResourceClassSpans(const std::string& contents,
+                                                                         const std::string& className)
+{
+    std::vector<std::pair<std::size_t, std::size_t>> spans;
+    const std::string declaration = "class " + className;
+    std::size_t searchFrom = 0;
+    while (true)
+    {
+        const std::size_t declarationStart = contents.find(declaration, searchFrom);
+        if (declarationStart == std::string::npos)
+            break;
+
+        const std::size_t openBrace = contents.find('{', declarationStart + declaration.size());
+        if (openBrace == std::string::npos)
+            break;
+
+        std::size_t depth = 0;
+        bool quoted = false;
+        bool escaped = false;
+        bool lineComment = false;
+        bool blockComment = false;
+        std::size_t end = std::string::npos;
+        for (std::size_t i = openBrace; i < contents.size(); ++i)
+        {
+            const char ch = contents[i];
+            const char next = i + 1 < contents.size() ? contents[i + 1] : '\0';
+            if (lineComment)
+            {
+                if (ch == '\n')
+                    lineComment = false;
+                continue;
+            }
+            if (blockComment)
+            {
+                if (ch == '*' && next == '/')
+                {
+                    blockComment = false;
+                    ++i;
+                }
+                continue;
+            }
+            if (quoted)
+            {
+                if (escaped)
+                    escaped = false;
+                else if (ch == '\\')
+                    escaped = true;
+                else if (ch == '"')
+                    quoted = false;
+                continue;
+            }
+            if (ch == '/' && next == '/')
+            {
+                lineComment = true;
+                ++i;
+                continue;
+            }
+            if (ch == '/' && next == '*')
+            {
+                blockComment = true;
+                ++i;
+                continue;
+            }
+            if (ch == '"')
+            {
+                quoted = true;
+                continue;
+            }
+            if (ch == '{')
+                ++depth;
+            else if (ch == '}' && --depth == 0)
+            {
+                end = i + 1;
+                while (end < contents.size() && (contents[end] == ' ' || contents[end] == '\t' ||
+                                                  contents[end] == '\r' || contents[end] == '\n'))
+                    ++end;
+                if (end < contents.size() && contents[end] == ';')
+                    ++end;
+                break;
+            }
+        }
+
+        if (end == std::string::npos)
+            break;
+        spans.emplace_back(declarationStart, end);
+        searchFrom = end;
+    }
+    return spans;
+}
+
+bool HasCompleteOptionsIndex(const std::string& block)
+{
+    // The marker makes an old, structurally complete index eligible for the
+    // startup migration to the current row order and spacing.
+    if (block.find("OFP-VR options index layout v4") == std::string::npos)
+        return false;
+    const std::size_t controlsStart = block.find("controls[]");
+    if (controlsStart == std::string::npos)
+        return false;
+    const std::size_t controlsEnd = block.find(';', controlsStart);
+    if (controlsEnd == std::string::npos)
+        return false;
+    const std::string controls = block.substr(controlsStart, controlsEnd - controlsStart);
+    return controls.find("NavCredits") != std::string::npos && controls.find("NavClose") != std::string::npos &&
+           controls.find("NavVRComfort") == std::string::npos && controls.find("NavVRMovement") == std::string::npos;
+}
+
+bool NormalizeOptionsIndexResource(std::string& contents)
+{
+    const auto spans = FindResourceClassSpans(contents, "RscOptionsPageIndex");
+    if (spans.empty())
+        return false;
+
+    bool needsCanonicalIndex = spans.size() > 1;
+    if (!needsCanonicalIndex)
+    {
+        const auto [begin, end] = spans.front();
+        needsCanonicalIndex = !HasCompleteOptionsIndex(contents.substr(begin, end - begin));
+    }
+    if (!needsCanonicalIndex)
+        return false;
+
+    // Older startup repairs appended a second RscOptionsPageIndex definition
+    // or kept the VR category buttons in the top-level list. Keep unrelated
+    // HPP content intact and replace only those generated index definitions.
+    for (auto it = spans.rbegin(); it != spans.rend(); ++it)
+        contents.erase(it->first, it->second - it->first);
+    contents += R"VRINDEX(
+class RscOptionsPageIndex
+{
+    // OFP-VR options index layout v4: the original list has one VR entry.
+    controls[]={"NavAudio","NavDisplay","NavGraphics","NavGame","NavControls","NavDifficulty","NavCredits","NavClose"};
+};
+)VRINDEX";
+    return true;
+}
+
 bool RepairMissingResourceEntries(const std::filesystem::path& path, const std::string& contents)
 {
     const bool addPauseButton = contents.find("class ButtonVRSettings") == std::string::npos;
-    const bool addSettingsPage = contents.find("class RscOptionsPageVRSettings") == std::string::npos;
-    if (!addPauseButton && !addSettingsPage)
+    const bool addSettingsPage = contents.find("class RscOptionsPageVRSettings:") == std::string::npos;
+    const bool addComfortPage = contents.find("class RscOptionsPageVRComfortSettings") == std::string::npos;
+    const bool addMovementPage = contents.find("class RscOptionsPageVRMovementSettings") == std::string::npos;
+    const bool addSettingsMenuPage = contents.find("class RscOptionsPageVRSettingsMenu") == std::string::npos;
+    const auto indexSpans = FindResourceClassSpans(contents, "RscOptionsPageIndex");
+    const bool normalizeIndex = indexSpans.size() > 1 ||
+                                (indexSpans.size() == 1 &&
+                                 !HasCompleteOptionsIndex(contents.substr(indexSpans.front().first,
+                                                                          indexSpans.front().second -
+                                                                              indexSpans.front().first)));
+    if (!addPauseButton && !addSettingsPage && !addComfortPage && !addMovementPage && !addSettingsMenuPage &&
+        !normalizeIndex)
         return true;
 
-    std::ofstream resource(path, std::ios::binary | std::ios::app);
-    if (!resource)
-    {
-        LOG_WARN(Config, "VR settings UI: could not update {}", PathForLog(path));
-        return false;
-    }
+    std::string updated = contents;
     if (addPauseButton)
     {
-        resource << R"VRBUTTON(
+        updated += R"VRBUTTON(
 // Added by OFP-VR because the VR pause button was missing.
 class RscDisplayInterrupt
 {
@@ -118,8 +280,35 @@ class RscDisplayInterrupt
 )VRBUTTON";
     }
     if (addSettingsPage)
-        resource << "\n// Added by OFP-VR because the VR settings page resource was missing.\n"
-                    "class RscOptionsPageVRSettings: RscOptionsPageScrollList {};\n";
+        updated += "\n// Added by OFP-VR because the VR settings page resource was missing.\n"
+                   "class RscOptionsPageVRSettings: RscOptionsPageScrollList {};\n";
+    if (addComfortPage)
+        updated += "\n// Added by OFP-VR for comfort-focused VR options.\n"
+                   "class RscOptionsPageVRComfortSettings: RscOptionsPageScrollList {};\n";
+    if (addMovementPage)
+        updated += "\n// Added by OFP-VR for movement-focused VR options.\n"
+                   "class RscOptionsPageVRMovementSettings: RscOptionsPageScrollList {};\n";
+    if (addSettingsMenuPage)
+        updated += R"VRINDEX(
+// Added by OFP-VR to group the VR settings pages behind one options entry.
+class RscOptionsPageVRSettingsMenu
+{
+    controls[]={"NavVRGeneral","NavVRMovement","NavVRComfort","NavVRBack"};
+    class NavVRGeneral: OptIdxMenuItem { idc=1120; y=0.280000; text="General"; };
+    class NavVRMovement: OptIdxMenuItem { idc=1122; y=0.390000; text="Movement"; };
+    class NavVRComfort: OptIdxMenuItem { idc=1121; y=0.500000; text="Comfort"; };
+    class NavVRBack: OptIdxMenuItem { idc=1123; y=0.610000; text="Back"; };
+};
+)VRINDEX";
+    NormalizeOptionsIndexResource(updated);
+
+    std::ofstream resource(path, std::ios::binary | std::ios::trunc);
+    if (!resource)
+    {
+        LOG_WARN(Config, "VR settings UI: could not update {}", PathForLog(path));
+        return false;
+    }
+    resource.write(updated.data(), static_cast<std::streamsize>(updated.size()));
     resource.flush();
     if (!resource)
     {

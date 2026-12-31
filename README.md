@@ -18,7 +18,7 @@ any time during the game to switch into or out of VR.
 
 ## Current Status
 
-The current release is **OFP-VR 0.133 Alpha**, a Windows x64 AMD64 build.
+The current release is **OFP-VR 0.136 Alpha**, a Windows x64 AMD64 build.
 It uses CWR-CE 3.05 as its engine and addon compatibility version; the main
 menu displays the CWR-CE and OFP-VR versions separately. The Windows build uses
 CMake and Ninja and is deployed with `OpenAL32.dll` to the `Remastered` game
@@ -26,9 +26,9 @@ folder.
 
 Start directly in VR with `OFP-VR.exe --vr`, or launch flat and press
 **Scroll Lock** during the game to switch modes. Testing so far has used
-SteamVR with Steam Frame and Quest 3 through Virtual Desktop. The 0.133
-executable was built and deployed; this release build has not had a separate
-headset validation pass.
+SteamVR with Steam Frame and Quest 3 through Virtual Desktop. Version 0.136
+was built and deployed; the new options-index and map-grid fixes still need
+headset validation.
 
 Controller meshes and the thick 3D controller ray remain disabled while
 controller projection is being corrected, so the release package does not

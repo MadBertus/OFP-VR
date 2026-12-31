@@ -156,7 +156,10 @@ TEST_CASE("Network constants are defined", "[network][networkServer]")
     REQUIRE(MAX_PLAYERS == 50);
     REQUIRE(LOCAL_PLAYER == 1);
     REQUIRE(TO_SERVER == 1);
-    REQUIRE(DSMinBandwidth == 8 * 1024 * 1024);
+    REQUIRE(DSMinBandwidth == 131072);
+    REQUIRE(DSMinTransferBandwidth == 8 * 1024 * 1024);
+    REQUIRE(GetDedicatedServerMinBandwidth(false) == 131072);
+    REQUIRE(GetDedicatedServerMinBandwidth(true) == 8 * 1024 * 1024);
 }
 
 TEST_CASE("GetMPMissionLookupDirectories includes a mod's MPMissions subfolders", "[network][mission]")
@@ -351,11 +354,13 @@ TEST_CASE("mission launch uses one ordinary guaranteed stream", "[network][missi
     const std::string mission = ReadBinaryFile(repository / "engine/Poseidon/Network/NetworkServerMission.cpp");
     const std::string auth = ReadBinaryFile(repository / "engine/Poseidon/Network/NetworkServerAuth.hpp");
     const std::string onMessage = ReadBinaryFile(repository / "engine/Poseidon/Network/NetworkServerMsgOnMessage.cpp");
+    const std::string simulate = ReadBinaryFile(repository / "engine/Poseidon/Network/NetworkServerSimulate.cpp");
 
     REQUIRE_FALSE(transfer.empty());
     REQUIRE_FALSE(mission.empty());
     REQUIRE_FALSE(auth.empty());
     REQUIRE_FALSE(onMessage.empty());
+    REQUIRE_FALSE(simulate.empty());
 
     CHECK(mission.find("SendCurrentNetworkMissionFile<TransferMissionFileMessage>") != std::string::npos);
     CHECK(mission.find("SendCurrentNetworkMissionRawFile<TransferMissionFileMessage>") == std::string::npos);
@@ -367,6 +372,9 @@ TEST_CASE("mission launch uses one ordinary guaranteed stream", "[network][missi
     CHECK(auth.find("MissionAckShouldAdvanceLoadIsland") == std::string::npos);
     CHECK(onMessage.find("MissionAckShouldReplayBriefing") == std::string::npos);
     CHECK(onMessage.find("MissionAckShouldAdvanceLoadIsland") == std::string::npos);
+
+    CHECK(simulate.find("SetGameState(NGSBriefing)") == std::string::npos);
+    CHECK(onMessage.find("SetGameState(NGSBriefing)") != std::string::npos);
 
     CHECK(auth.find("DelayedRoleShouldStartMissionCatchUp") != std::string::npos);
     CHECK(onMessage.find("DelayedRoleShouldStartMissionCatchUp") != std::string::npos);

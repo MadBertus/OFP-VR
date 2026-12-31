@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/TextureGL33.hpp>
 #include <PoseidonGL33/VR/OpenXRAdapterMath.hpp>
 #include <PoseidonGL33/VR/OpenXRAdapterSettings.hpp>
 
@@ -35,7 +36,7 @@ Matrix4 OrientationFromOpenXR(const XrQuaternionf& q)
     return result;
 }
 
-bool CaptureEyeImage(const Poseidon::GL33::OpenXREye& eye, const char* path)
+bool CaptureEyeImage(const Poseidon::GL33::OpenXREye& eye, const char* path, int captureMode)
 {
     const int width = static_cast<int>(eye.width);
     const int height = static_cast<int>(eye.height);
@@ -65,6 +66,20 @@ bool CaptureEyeImage(const Poseidon::GL33::OpenXREye& eye, const char* path)
     for (int y = 0; y < height; ++y)
         std::copy_n(pixels.data() + static_cast<size_t>(height - 1 - y) * rowBytes, rowBytes,
                     topDown.data() + static_cast<size_t>(y) * rowBytes);
+    if (captureMode == 2)
+    {
+        // Opaque debug captures intentionally omit alpha so image viewers show
+        // the eye render against its actual RGB pixels instead of compositing
+        // transparent areas over a desktop background.
+        std::vector<uint8_t> rgb(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
+        for (size_t pixel = 0, out = 0; pixel < topDown.size(); pixel += 4, out += 3)
+        {
+            rgb[out + 0] = topDown[pixel + 0];
+            rgb[out + 1] = topDown[pixel + 1];
+            rgb[out + 2] = topDown[pixel + 2];
+        }
+        return Poseidon::PNGWriter::WritePNG(path, width, height, 3, rgb.data());
+    }
     return Poseidon::PNGWriter::WritePNG(path, width, height, 4, topDown.data());
 }
 } // namespace
@@ -76,7 +91,8 @@ bool EngineGL33::ToggleStereoMode()
     if (!_openXR.Toggle(_sdlWindow, static_cast<SDL_GLContext>(_glContext)))
         return false;
     _xrDesktopMirrorBlackened = false;
-    _xrEyeCapturePending = _openXR.IsRequested() && USER_CONFIG.vrCaptureEyeScreenshots;
+    _xrEyeCaptureMode = std::clamp(USER_CONFIG.vrDebugScreenshotMode, 0, 2);
+    _xrEyeCapturePending = _openXR.IsRequested() && _xrEyeCaptureMode != 0;
     _xrEyeCaptureMask = 0;
     if (_xrEyeCapturePending)
     {
@@ -90,6 +106,13 @@ bool EngineGL33::QueueStereoEyeScreenshotCapture()
     if (!_openXR.IsRequested())
         return false;
 
+    _xrEyeCaptureMode = std::clamp(USER_CONFIG.vrDebugScreenshotMode, 0, 2);
+    if (_xrEyeCaptureMode == 0)
+    {
+        _xrEyeCapturePending = false;
+        _xrEyeCaptureMask = 0;
+        return false;
+    }
     _xrEyeCapturePending = true;
     _xrEyeCaptureMask = 0;
     ++_xrEyeCaptureSerial;
@@ -98,6 +121,8 @@ bool EngineGL33::QueueStereoEyeScreenshotCapture()
 
 bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
 {
+    _xrStereoFrameStatsPending = false;
+    _xrStereoTextFrameOpen = false;
     if (!_openXR.BeginFrame(_xrEyes))
         return false;
     if (!_openXR.ShouldRender())
@@ -105,7 +130,6 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
         _openXR.EndFrame();
         return false;
     }
-
     if (!_xrOriginPoseValid)
     {
         _xrOriginPose = _xrEyes[0].pose;
@@ -267,6 +291,11 @@ bool EngineGL33::BeginStereoFrame(std::array<Poseidon::StereoEyeView, 2>& views)
     return true;
 }
 
+void EngineGL33::SetStereoProjectionScale(float scale)
+{
+    _openXR.SetProjectionFovScale(scale);
+}
+
 bool EngineGL33::BeginStereoEye(size_t eye)
 {
     if (eye >= _xrEyes.size())
@@ -350,7 +379,7 @@ void EngineGL33::EndStereoEye(size_t eye)
         char path[128]{};
         std::snprintf(path, sizeof(path), "logs/vr-eye-pair-%04u-%s.png", _xrEyeCaptureSerial,
                       eye == 0 ? "left" : "right");
-        const bool captured = !directoryError && CaptureEyeImage(_xrEyes[eye], path);
+        const bool captured = !directoryError && CaptureEyeImage(_xrEyes[eye], path, _xrEyeCaptureMode);
         if (captured)
         {
             _xrEyeCaptureMask |= static_cast<uint8_t>(1u << eye);
@@ -358,39 +387,75 @@ void EngineGL33::EndStereoEye(size_t eye)
         if (_xrEyeCaptureMask == 0x3)
         {
             _xrEyeCapturePending = false;
+            _xrEyeCaptureMode = 0;
         }
     }
     // Keep a configurable desktop mirror while VR is active. This copy is a
     // convenience preview only; the OpenXR projection layer uses its own eye
     // poses, FOVs, and full-resolution swapchains.
-    const size_t mirrorEye = USER_CONFIG.vrMirrorEye == 0 ? 0u : 1u;
-    if (USER_CONFIG.vrMirrorEnabled && eye == mirrorEye && _sdlWindow && _xrEyes[mirrorEye].framebuffer != 0)
+    const int mirrorSelection = std::clamp(USER_CONFIG.vrMirrorEye, 0, 2);
+    const bool mirrorBothEyes = mirrorSelection == 2;
+    const size_t mirrorEye = mirrorSelection == 0 ? 0u : 1u;
+    // Both eye images are complete only after the right-eye pass. Keep the
+    // left swapchain image acquired until then so it can be copied safely.
+    const bool mirrorPassComplete = mirrorBothEyes ? eye == 1 : eye == mirrorEye;
+    if (USER_CONFIG.vrMirrorEnabled && mirrorPassComplete && _sdlWindow &&
+        _xrEyes[mirrorEye].framebuffer != 0 && (!mirrorBothEyes || _xrEyes[0].framebuffer != 0))
     {
         int mirrorWidth = _xrPreviousWidth;
         int mirrorHeight = _xrPreviousHeight;
         SDL_GetWindowSizeInPixels(_sdlWindow, &mirrorWidth, &mirrorHeight);
+        const int leftWidth = static_cast<int>(_xrEyes[0].width);
+        const int leftHeight = static_cast<int>(_xrEyes[0].height);
+        const int rightWidth = static_cast<int>(_xrEyes[1].width);
+        const int rightHeight = static_cast<int>(_xrEyes[1].height);
         const int eyeWidth = static_cast<int>(_xrEyes[mirrorEye].width);
         const int eyeHeight = static_cast<int>(_xrEyes[mirrorEye].height);
-        if (mirrorWidth > 0 && mirrorHeight > 0 && eyeWidth > 0 && eyeHeight > 0)
+        const int sourceWidth = mirrorBothEyes ? leftWidth + rightWidth : eyeWidth;
+        const int sourceHeight = mirrorBothEyes ? std::max(leftHeight, rightHeight) : eyeHeight;
+        if (mirrorWidth > 0 && mirrorHeight > 0 && sourceWidth > 0 && sourceHeight > 0 &&
+            (!mirrorBothEyes || (leftWidth > 0 && leftHeight > 0 && rightWidth > 0 && rightHeight > 0)))
         {
-            // A single-eye swapchain can be square while the desktop window is
-            // widescreen. Fit the image into the monitor instead of stretching
-            // the world horizontally; black bars keep the mirror's pixel aspect.
+            // Fit the selected eye (or the two-eye strip) into the desktop
+            // window while preserving each swapchain's pixel aspect ratio.
             const float scale =
-                std::min(static_cast<float>(mirrorWidth) / eyeWidth, static_cast<float>(mirrorHeight) / eyeHeight);
-            const int outputWidth = std::max(1, static_cast<int>(eyeWidth * scale + 0.5f));
-            const int outputHeight = std::max(1, static_cast<int>(eyeHeight * scale + 0.5f));
+                std::min(static_cast<float>(mirrorWidth) / sourceWidth,
+                         static_cast<float>(mirrorHeight) / sourceHeight);
+            const int leftOutputWidth = std::max(1, static_cast<int>(leftWidth * scale + 0.5f));
+            const int leftOutputHeight = std::max(1, static_cast<int>(leftHeight * scale + 0.5f));
+            const int rightOutputWidth = std::max(1, static_cast<int>(rightWidth * scale + 0.5f));
+            const int rightOutputHeight = std::max(1, static_cast<int>(rightHeight * scale + 0.5f));
+            const int eyeOutputWidth = std::max(1, static_cast<int>(eyeWidth * scale + 0.5f));
+            const int eyeOutputHeight = std::max(1, static_cast<int>(eyeHeight * scale + 0.5f));
+            const int outputWidth = mirrorBothEyes ? leftOutputWidth + rightOutputWidth : eyeOutputWidth;
+            const int outputHeight = mirrorBothEyes ? std::max(leftOutputHeight, rightOutputHeight) : eyeOutputHeight;
             const int outputX = (mirrorWidth - outputWidth) / 2;
             const int outputY = (mirrorHeight - outputHeight) / 2;
 
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, _xrEyes[mirrorEye].framebuffer);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
             const GLboolean scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST);
             glDisable(GL_SCISSOR_TEST);
             Poseidon::render::pipeline::SetClearColor(0.0f, 0.0f, 0.0f, 1.0f);
             Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT);
-            glBlitFramebuffer(0, 0, eyeWidth, eyeHeight, outputX, outputY, outputX + outputWidth,
-                              outputY + outputHeight, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            if (mirrorBothEyes)
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, _xrEyes[0].framebuffer);
+                const int leftOutputY = outputY + (outputHeight - leftOutputHeight) / 2;
+                glBlitFramebuffer(0, 0, leftWidth, leftHeight, outputX, leftOutputY,
+                                  outputX + leftOutputWidth, leftOutputY + leftOutputHeight, GL_COLOR_BUFFER_BIT,
+                                  GL_LINEAR);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, _xrEyes[1].framebuffer);
+                const int rightOutputY = outputY + (outputHeight - rightOutputHeight) / 2;
+                glBlitFramebuffer(0, 0, rightWidth, rightHeight, outputX + leftOutputWidth, rightOutputY,
+                                  outputX + outputWidth, rightOutputY + rightOutputHeight, GL_COLOR_BUFFER_BIT,
+                                  GL_LINEAR);
+            }
+            else
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, _xrEyes[mirrorEye].framebuffer);
+                glBlitFramebuffer(0, 0, eyeWidth, eyeHeight, outputX, outputY, outputX + outputWidth,
+                                  outputY + outputHeight, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            }
             if (scissorWasEnabled)
                 glEnable(GL_SCISSOR_TEST);
             SDL_GL_SwapWindow(_sdlWindow);
@@ -412,9 +477,11 @@ void EngineGL33::EndStereoEye(size_t eye)
         SDL_GL_SwapWindow(_sdlWindow);
         _xrDesktopMirrorBlackened = true;
     }
-    // Keep eye 0 acquired until eye 1 has copied its finished mono image.
-    // EndStereoFrame releases it once both views are ready.
-    _openXR.EndEye(eye, !(USER_CONFIG.vrMonoscopic && eye == 0));
+    // Keep eye 0 acquired through eye 1 for mono rendering or a both-eye
+    // desktop mirror. EndStereoFrame releases it after both views are ready.
+    const bool keepFirstEyeForFrame =
+        eye == 0 && (USER_CONFIG.vrMonoscopic || (USER_CONFIG.vrMirrorEnabled && mirrorBothEyes));
+    _openXR.EndEye(eye, !keepFirstEyeForFrame);
     _xrEyeFramebuffer = 0;
     _xrCurrentStereoEye = -1;
     _xrHeadLockedOverlay = false;
@@ -460,10 +527,34 @@ void EngineGL33::SetXRHeadLockedOverlayTransform(float offsetX, float offsetY, f
     UploadVSScreenConstants();
 }
 
+void EngineGL33::SetXRHeadLockedOverlayForwardRay()
+{
+    if (!_xrHeadLockedOverlay || _xrCurrentStereoEye < 0 ||
+        _xrCurrentStereoEye >= static_cast<int>(_xrHudProjectionOffset.size()))
+        return;
+
+    // The full-eye overlay normally centers at NDC (0, 0) in each raster.
+    // OpenXR eye projections are asymmetric and each eye is laterally offset,
+    // so the common head-forward ray lands at a different NDC point per eye.
+    // Reuse the forward-ray offsets computed for the legacy HUD plane, but
+    // keep the overlay scale at 1 so the optic art retains its screen size.
+    SetXRHeadLockedOverlayTransform(_xrHudProjectionOffset[_xrCurrentStereoEye][0],
+                                    _xrHudProjectionOffset[_xrCurrentStereoEye][1], 1.0f);
+}
+
 void EngineGL33::EndStereoFrame()
 {
-    if (_openXR.IsFrameOpen())
+    const bool frameWasOpen = _openXR.IsFrameOpen();
+    if (frameWasOpen)
         _openXR.EndFrame();
+
+    if (_xrStereoFrameStatsPending && frameWasOpen)
+        base::FinishDraw();
+    _xrStereoFrameStatsPending = false;
+
+    if (_xrStereoTextFrameOpen && _textBank)
+        _textBank->FinishFrame();
+    _xrStereoTextFrameOpen = false;
 
     // The eye pass uses an eye-sized AA target. Restore the desktop-sized
     // target after both eyes have been submitted so returning to flat mode

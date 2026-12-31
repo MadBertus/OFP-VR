@@ -29,7 +29,8 @@ std::string GameVrConfigPath()
 
 bool HasVrSettings(const ParamFile& config)
 {
-    return config.FindEntry("vrVignetteIntensity") || config.FindEntry("vrVignetteScaleVersion") ||
+    return config.FindEntry("vrVignetteIntensity") || config.FindEntry("vrVignetteSensitivity") ||
+           config.FindEntry("vrVignetteScaleVersion") ||
            config.FindEntry("vrTurnMode") || config.FindEntry("vrSmoothTurnSpeedDegreesPerSecond") ||
            config.FindEntry("vrSnapTurnAngleDegrees") || config.FindEntry("vrTransitionFrames") ||
            config.FindEntry("vrTeleportMovement") || config.FindEntry("vrHeadHeightControl") ||
@@ -39,7 +40,9 @@ bool HasVrSettings(const ParamFile& config)
            config.FindEntry("vrMonoscopic") || config.FindEntry("vrHudDistanceMeters") ||
            config.FindEntry("vrFixedFoveation") || config.FindEntry("vrLogFps") ||
            config.FindEntry("vrMirrorEnabled") || config.FindEntry("vrMirrorEye") ||
-           config.FindEntry("vrCaptureEyeScreenshots") || config.FindEntry("vrOpticsAimMode");
+           config.FindEntry("vrCaptureEyeScreenshots") || config.FindEntry("vrDebugScreenshotMode") ||
+           config.FindEntry("vrOpticsAimMode") || config.FindEntry("vrDominantEye") ||
+           config.FindEntry("vrFovMode");
 }
 
 void ReadSettings(UserConfig& config, const ParamFile& source)
@@ -62,6 +65,13 @@ void ReadSettings(UserConfig& config, const ParamFile& source)
                                              ? std::clamp((clamped - 0.55f) / 0.45f, 0.0f, 1.0f)
                                              : clamped;
         }
+    }
+    entry = source.FindEntry("vrVignetteSensitivity");
+    if (entry)
+    {
+        const float value = static_cast<float>(*entry);
+        if (std::isfinite(value))
+            config.vrVignetteSensitivity = std::clamp(value, 0.0f, 0.8f);
     }
     entry = source.FindEntry("vrTurnMode");
     if (entry)
@@ -144,13 +154,19 @@ void ReadSettings(UserConfig& config, const ParamFile& source)
         config.vrMirrorEnabled = *entry;
     entry = source.FindEntry("vrMirrorEye");
     if (entry)
-        config.vrMirrorEye = std::clamp(static_cast<int>(*entry), 0, 1);
-    entry = source.FindEntry("vrCaptureEyeScreenshots");
+        config.vrMirrorEye = std::clamp(static_cast<int>(*entry), 0, 2);
+    entry = source.FindEntry("vrDebugScreenshotMode");
     if (entry)
-        config.vrCaptureEyeScreenshots = *entry;
+        config.vrDebugScreenshotMode = std::clamp(static_cast<int>(*entry), 0, 2);
     entry = source.FindEntry("vrOpticsAimMode");
     if (entry)
         config.vrOpticsAimMode = std::clamp(static_cast<int>(*entry), 0, 1);
+    entry = source.FindEntry("vrDominantEye");
+    if (entry)
+        config.vrDominantEye = std::clamp(static_cast<int>(*entry), 0, 1);
+    entry = source.FindEntry("vrFovMode");
+    if (entry)
+        config.vrFovMode = std::clamp(static_cast<int>(*entry), 0, 1);
 }
 
 } // namespace
@@ -158,6 +174,7 @@ void ReadSettings(UserConfig& config, const ParamFile& source)
 void InitializeDefaults(UserConfig& config)
 {
     config.vrVignetteIntensity = 0.0f;
+    config.vrVignetteSensitivity = 0.0f;
     config.vrVignetteScaleVersion = kVignetteScaleVersion;
     config.vrTurnMode = 0;
     config.vrSmoothTurnSpeedDegreesPerSecond = 90.0f;
@@ -177,8 +194,10 @@ void InitializeDefaults(UserConfig& config)
     config.vrLogFps = false;
     config.vrMirrorEnabled = true;
     config.vrMirrorEye = 1;
-    config.vrCaptureEyeScreenshots = true;
+    config.vrDebugScreenshotMode = 0;
     config.vrOpticsAimMode = 0;
+    config.vrDominantEye = 1;
+    config.vrFovMode = 1;
 }
 
 void LoadSettings(UserConfig& config, const char* profileConfigPath, const ParamFile& profileConfig)
@@ -237,6 +256,8 @@ void LoadSettings(UserConfig& config, const char* profileConfigPath, const Param
     else if (!migratedLegacyVr &&
              (!vrCfg.FindEntry("vrLeftThumbstickDeadzonePercent") ||
               !vrCfg.FindEntry("vrRightThumbstickDeadzonePercent") || !vrCfg.FindEntry("vrVignetteScaleVersion") ||
+              !vrCfg.FindEntry("vrVignetteSensitivity") || !vrCfg.FindEntry("vrDebugScreenshotMode") ||
+              !vrCfg.FindEntry("vrDominantEye") || !vrCfg.FindEntry("vrFovMode") ||
               static_cast<int>(*vrCfg.FindEntry("vrVignetteScaleVersion")) < kVignetteScaleVersion))
         config.SaveVRSettings(); // migrate current defaults and vignette slider scaling
 }
@@ -244,6 +265,7 @@ void LoadSettings(UserConfig& config, const char* profileConfigPath, const Param
 void RemoveLegacySettings(ParamFile& profileConfig)
 {
     profileConfig.Delete("vrVignetteIntensity");
+    profileConfig.Delete("vrVignetteSensitivity");
     profileConfig.Delete("vrVignetteScaleVersion");
     profileConfig.Delete("vrTurnMode");
     profileConfig.Delete("vrSmoothTurnSpeedDegreesPerSecond");
@@ -264,7 +286,10 @@ void RemoveLegacySettings(ParamFile& profileConfig)
     profileConfig.Delete("vrMirrorEnabled");
     profileConfig.Delete("vrMirrorEye");
     profileConfig.Delete("vrCaptureEyeScreenshots");
+    profileConfig.Delete("vrDebugScreenshotMode");
     profileConfig.Delete("vrOpticsAimMode");
+    profileConfig.Delete("vrDominantEye");
+    profileConfig.Delete("vrFovMode");
 }
 
 bool SaveSettings(const UserConfig& config)
@@ -273,6 +298,9 @@ bool SaveSettings(const UserConfig& config)
     ParamFile vrCfg;
     vrCfg.Parse(path.c_str());
     vrCfg.Add("vrVignetteIntensity", std::clamp(config.vrVignetteIntensity, 0.0f, 1.0f));
+    const float safeVignetteSensitivity =
+        std::isfinite(config.vrVignetteSensitivity) ? config.vrVignetteSensitivity : 0.0f;
+    vrCfg.Add("vrVignetteSensitivity", std::clamp(safeVignetteSensitivity, 0.0f, 0.8f));
     vrCfg.Add("vrVignetteScaleVersion", kVignetteScaleVersion);
     vrCfg.Add("vrTurnMode", std::clamp(config.vrTurnMode, 0, 1));
     const float safeSmoothTurnSpeed =
@@ -304,9 +332,12 @@ bool SaveSettings(const UserConfig& config)
     vrCfg.Add("vrFixedFoveation", config.vrFixedFoveation);
     vrCfg.Add("vrLogFps", config.vrLogFps);
     vrCfg.Add("vrMirrorEnabled", config.vrMirrorEnabled);
-    vrCfg.Add("vrMirrorEye", std::clamp(config.vrMirrorEye, 0, 1));
-    vrCfg.Add("vrCaptureEyeScreenshots", config.vrCaptureEyeScreenshots);
+    vrCfg.Add("vrMirrorEye", std::clamp(config.vrMirrorEye, 0, 2));
+    vrCfg.Delete("vrCaptureEyeScreenshots"); // replaced by the three-state debug screenshot mode
+    vrCfg.Add("vrDebugScreenshotMode", std::clamp(config.vrDebugScreenshotMode, 0, 2));
     vrCfg.Add("vrOpticsAimMode", std::clamp(config.vrOpticsAimMode, 0, 1));
+    vrCfg.Add("vrDominantEye", std::clamp(config.vrDominantEye, 0, 1));
+    vrCfg.Add("vrFovMode", std::clamp(config.vrFovMode, 0, 1));
     return vrCfg.Save(path.c_str()) == LSOK;
 }
 

@@ -1,6 +1,6 @@
 
 #include <Poseidon/UI/Options/OptionsShell.hpp>
-#include <Poseidon/UI/Options/VR/VRSettingsPage.hpp>
+#include <Poseidon/UI/Options/IndexPage.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
@@ -2105,7 +2105,7 @@ void DisplayInterrupt::OnButtonClicked(int idc)
             break;
         case IDC_INT_VR_SETTINGS:
             if (GEngine && GEngine->IsStereoModeRequested())
-                CreateChild(new OptionsShell(this, false, false, std::make_unique<VRSettingsPage>()));
+                CreateChild(new OptionsShell(this, false, false, std::make_unique<IndexPage>(1105)));
             break;
         default:
             Exit(idc);

@@ -1612,31 +1612,12 @@ int LODShape::FindSpecLevel(float spec) const
 
 int LODShape::FindSqrtLevel(float resolution2, bool noDecal) const
 {
-    // find first suitable LOD level
-    PoseidonAssert(_nLods >= 1);
-    // only normal LOD searched
-    int i = 1;
-    for (; i < _nLods; i++)
-    {
-        float aRes = _resolutions[i];
-        if (aRes * aRes > resolution2)
-        {
-            break; // this one is too rough
-        }
-        if (aRes >= 900)
-        {
-            break; // memory LOD
-        }
-    }
-    i--;
-    if (noDecal)
-    {
-        while (i > 0 && _lods[i - 1] && (_lods[i]->GetAndHints() & ClipDecalMask) != ClipDecalNone)
-        {
-            i--;
-        }
-    }
-    return i;
+    // Use the canonical normal-LOD selector after converting the squared
+    // projected resolution. FindLevel also walks back across unloaded LOD
+    // slots, so crossing a LOD threshold cannot select an empty level and
+    // temporarily make an otherwise visible object disappear.
+    const float resolution = std::sqrt(resolution2 > 0.0f ? resolution2 : 0.0f);
+    return FindLevel(resolution, noDecal);
 }
 
 int LODShape::FindNearestWithoutProperty(int i, const char* property) const

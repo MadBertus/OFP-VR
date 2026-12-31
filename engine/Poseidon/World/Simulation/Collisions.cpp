@@ -1072,6 +1072,9 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
 {
     bool enemyDammage = false;
 
+    if (type && type->explosive && GWorld)
+        GWorld->ApplyVRExplosionHaptics(pos, type->indirectHitRange, type->indirectHit);
+
     AIUnit* ownerUnit = owner ? owner->CommanderUnit() : nullptr;
     AIGroup* ownerGroup = ownerUnit ? ownerUnit->GetGroup() : nullptr;
     AICenter* ownerCenter = ownerGroup ? ownerGroup->GetCenter() : nullptr;

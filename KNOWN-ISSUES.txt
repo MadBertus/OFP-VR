@@ -1,13 +1,14 @@
 OFP-VR known issues
 ===================
 
-This list contains currently open defects and validation gaps. Build 0.133 was
+This list contains currently open defects and validation gaps. Build 0.136 was
 compiled and deployed for Windows x64; a separate headset validation pass
 remains open.
 
 1. OPEN — VR controller bindings are incomplete.
    Right B reloads, right grip activates the highlighted contextual action,
-   and right-stick Y scrolls the action menu. Build 0.117 routes held right
+   and right-stick Y scrolls the action menu with its up/down direction
+   corrected in 0.135. Build 0.117 routes held right
    stick-click to mission, briefing, and editor maps while preserving ordinary
    menu input outside a briefing map. Verify those map paths in headset.
    Monado 0.124 rejected its simple, Touch, Microsoft, and Index profiles, so
@@ -58,7 +59,12 @@ remains open.
    headset review with a valid weapon and active action. The user confirms the
    subtitle stereo projection is correct; its new vertical offset still needs
    a headset check. Group-command panels and radio/title overlays also use the
-   per-eye UI plane; verify them in a mission capture.
+   per-eye UI plane; verify them in a mission capture. Build 0.135 offsets
+   binocular and mounted vehicle optics to the shared head-forward ray; confirm
+   the overlay alignment in a headset. Build 0.136 consolidates the generated
+   options index and adds a stereo-only map-grid edge. Verify that Movement and
+   Back fit in the VR notebook and that grid strokes stay visible in briefing,
+   mission, and editor maps.
 
 5. OPEN — lower-view model visibility and rendering edges.
    The eye images reach the bottom, but some world models appear clipped from
@@ -68,9 +74,19 @@ remains open.
    appears solved in the latest Steam Frame report. Build 0.127 adds the
    measured eye separation to CPU culling and uses the shared stereo LOD
    reference for cloudlet visibility. The user reports intermittent one-eye
-   loss for vegetation and a central house. Builds 0.130 and 0.131 temporarily added capture diagnostics for shared world candidates and draw-queue membership. Those traces were removed in 0.132 after review. The latest available pairs do not reproduce the central-house
-   case, so this remains open until a matching capture identifies whether the
-   object is dropped before submission or in the stereo draw path.
+   loss for vegetation and a central house. Builds 0.130 and 0.131 temporarily
+   added capture diagnostics for shared world candidates and draw-queue
+   membership. Those traces were removed in 0.132 after review. The supplied
+   video’s sampled 15 fps windows (00:14–00:29, 01:03–01:13, and 22:59–23:49)
+   and dense 60 fps one-second windows around 00:14, 00:19, 00:24, 01:04,
+   23:01, 23:18, 23:20, 23:31, and 23:49 show continuous vegetation. Eye pair
+   0006 has a tree at the far-right edge of the right eye, outside the left
+   eye’s visible frame. Stereo already uses a closest-drawable-LOD fallback
+   and shares LOD selection between eyes. Keep this open until a capture
+   stage that drops it. The two newer Take the Car desktop captures were also
+   reviewed at dense cadence. Their visible bushes, trees, and buildings stay
+   continuous in the sampled sections; because each capture shows only one eye,
+   they cannot rule out a stereo-only mismatch.
 
 6. OPEN — movement vignette fade validation.
    Build 0.114 measures camera motion for the vignette during scripted camera
@@ -86,7 +102,7 @@ remains open.
    Development testing has used SteamVR with Steam Frame, Quest 3 through
    Virtual Desktop, and the local Monado QWERTY runtime. Build 0.131 reached
    RUNNING in Monado, captured both 896×1007 main-menu eye images, and held
-   roughly 60 FPS for about a minute; it did not exercise a mission. The 0.133
+   roughly 60 FPS for about a minute; it did not exercise a mission. The 0.135
    Windows x64 build was compiled and deployed but has not had a separate
    headset validation pass. Linux Xlib/GLX and Wayland paths have not been
    built or runtime-validated on this host. macOS currently has a flat-mode
@@ -96,3 +112,10 @@ remains open.
    CWR-CE 3.05 string again, while the main-menu label uses a separate combined
    CWR-CE/OFP-VR display string. `Remastered/AddOns/Noe.pbo` is present; confirm
    the game now loads it and shows Nogova.
+9. OPEN — VR arm IK quality.
+   The Remastered `MC vojakW2` model has the expected shoulder, biceps,
+   forearm, and hand named sections, but the engine skeleton stores them as
+   independent section matrices without parent links. A vertical-target
+   fallback was added in 0.135 to avoid a degenerate arm frame; broader arm
+   pose quality still needs headset review and may require an explicit
+   shoulder-to-hand solve.

@@ -209,7 +209,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     // center. Weapon proxies are animated separately from the body vertex
     // matrix below, so apply the same direction here as well.
     const auto& xr = InputSubsystem::Instance().GetXRInputSource();
-    if (USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active && GWorld &&
+    if (IsSelectedWeaponInHand() && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active && GWorld &&
         GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
     {
         int aimingMatrixIndex = type->_gunMatIndex;
@@ -410,7 +410,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         // DrawProxies builds the weapon transform independently from GetProxy,
         // so mirror the head-based optics orientation in the actual draw path.
         const auto& xr = InputSubsystem::Instance().GetXRInputSource();
-        if (USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active && GWorld &&
+        if (IsSelectedWeaponInHand() && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active && GWorld &&
             GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
         {
             int aimingMatrixIndex = type->_gunMatIndex;
@@ -705,6 +705,12 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         }
                     }
                     GEngine->SetXRHeadLockedOverlayTransform(overlayOffsetX, overlayOffsetY, overlayScale);
+                    if (isBinocular)
+                    {
+                        // Binocular art is centered on the shared head-forward
+                        // ray in both eyes; preserve its full-screen size.
+                        GEngine->SetXRHeadLockedOverlayForwardRay();
+                    }
                     Draw2D(oShape, 0, GetOpticsColor(this), /*preserveAspect4x3*/ preserve4x3);
                     if (isBinocular)
                         Object::DrawWidescreenPillarbox();
@@ -1295,6 +1301,11 @@ void Man::Animate(int level)
                 Vector3 targetUp = currentUp - targetDirection * (currentUp * targetDirection);
                 if (targetUp.SquareSize() < 0.000001f)
                     targetUp = VUp - targetDirection * (VUp * targetDirection);
+                // The target may be almost parallel to world up. In that
+                // case the projected VUp fallback is also degenerate; use
+                // the engine's lateral axis before normalizing the frame.
+                if (targetUp.SquareSize() < 0.000001f)
+                    targetUp = VAside - targetDirection * (VAside * targetDirection);
                 targetUp.Normalize();
 
                 Matrix3 currentFrame(MDirection, currentDirection, currentUp);
@@ -1417,24 +1428,29 @@ void Man::Animate(int level)
                         _vrRightHandPoseValid[level] = true;
                         _vrRightHandDeltaLatest = _vrRightHandDelta[level];
                         _vrRightHandPoseValidLatest = true;
-                        if (type->_gunMatIndex >= 0 && type->_gunMatIndex < matrix.Size())
+                        const WeaponType* selectedWeapon = nullptr;
+                        if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+                            selectedWeapon = GetMagazineSlot(_currentWeapon)._weapon;
+                        const bool selectedWeaponInHand = selectedWeapon && IsSelectedWeaponInHand();
+                        const bool selectedSecondary = selectedWeaponInHand &&
+                                                       (selectedWeapon->_weaponType & MaskSlotSecondary) &&
+                                                       !(selectedWeapon->_weaponType & MaskSlotPrimary);
+                        const bool selectedPrimary = selectedWeaponInHand &&
+                                                     (selectedWeapon->_weaponType & MaskSlotPrimary) &&
+                                                     !selectedSecondary;
+                        if (selectedPrimary && type->_gunMatIndex >= 0 && type->_gunMatIndex < matrix.Size())
                             matrix[type->_gunMatIndex] = _vrRightHandDelta[level] * matrix[type->_gunMatIndex];
-                        if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
-                            type->_rpgMatIndex >= 0 && type->_rpgMatIndex < matrix.Size())
+                        if (selectedSecondary && type->_rpgMatIndex >= 0 && type->_rpgMatIndex < matrix.Size())
                         {
-                            const WeaponType* selectedWeapon = GetMagazineSlot(_currentWeapon)._weapon;
-                            if (selectedWeapon && (selectedWeapon->_weaponType & MaskSlotSecondary) &&
-                                !(selectedWeapon->_weaponType & MaskSlotPrimary))
-                            {
-                                matrix[type->_rpgMatIndex] = _vrRightHandDelta[level] * matrix[type->_rpgMatIndex];
-                            }
+                            matrix[type->_rpgMatIndex] = _vrRightHandDelta[level] * matrix[type->_rpgMatIndex];
                         }
 
                         // Head-based irons/scope mode keeps the overlay at the
                         // eye center and temporarily turns the rendered gun to
                         // the HMD view direction. Without optics, the next
                         // animated frame returns to the tracked-hand pose.
-                        if (USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() && xr.active && GWorld &&
+                        if (selectedWeaponInHand && USER_CONFIG.vrOpticsAimMode == 1 && !BinocularSelected() &&
+                            xr.active && GWorld &&
                             GWorld->CameraOn() == this &&
                             GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
                         {

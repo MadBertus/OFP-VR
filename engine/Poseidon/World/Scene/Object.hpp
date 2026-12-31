@@ -233,6 +233,9 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	protected:
 	Ref<LODShapeWithShadow> _shape; // object shape
 	int _id; // object id
+	// Retain the prior VR visibility decision so tiny objects do not chatter at
+	// the projected-size cutoff as the tracked camera moves by a few millimetres.
+	bool _vrWasVisibleLastFrame = false;
 
 	mutable char _animatedCount; // check if Animate/Deanimate is paired
 
@@ -267,6 +270,8 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	~Object() override;
 
 	int ID() const {return _id;}
+	bool WasVisibleLastVRFrame() const { return _vrWasVisibleLastFrame; }
+	void SetVisibleLastVRFrame(bool visible) { _vrWasVisibleLastFrame = visible; }
 	void SetID( int id ) {_id=id;}
 
 	// Access to shadow index

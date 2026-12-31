@@ -93,6 +93,8 @@ class OpenXRGL
     // true when xrWaitFrame/xrBeginFrame succeeded; `ShouldRender()` says
     // whether eye views should be drawn for that frame.
     bool BeginFrame(std::array<OpenXREye, 2>& eyes);
+    // Keep XR compositor projection FOV aligned with a zoomed render frustum.
+    void SetProjectionFovScale(float scale);
     bool SyncActions();
     const OpenXRInputState& GetInputState() const { return _inputState; }
     const std::string& GetActiveInteractionProfile(Poseidon::XRHand hand) const

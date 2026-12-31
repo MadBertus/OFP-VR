@@ -33,6 +33,17 @@ protected:
 	FlatMenuPage(const int* cycle, int cycleSize)
 		: m_cycle(cycle), m_cycleSize(cycleSize) {}
 
+	// Some option indexes add rows only while VR is active. Update the focus
+	// cycle with the visible controls so keyboard navigation never lands on a
+	// hidden row.
+	void SetCycle(const int* cycle, int cycleSize)
+	{
+		m_cycle = cycle;
+		m_cycleSize = cycleSize;
+		if (m_lastNavIdc >= 0 && !ContainsCycleIdc(m_lastNavIdc, m_cycle, m_cycleSize))
+			m_lastNavIdc = -1;
+	}
+
 	int CloseIdc() const { return m_cycleSize > 0 ? m_cycle[m_cycleSize - 1] : -1; }
 
 	// Called for every nav-row click *except* the close row.  Subclass

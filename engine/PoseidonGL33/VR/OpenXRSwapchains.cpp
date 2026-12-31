@@ -330,6 +330,25 @@ bool OpenXRGL::BeginFrame(std::array<OpenXREye, 2>& eyes)
     return true;
 }
 
+void OpenXRGL::SetProjectionFovScale(float scale)
+{
+    if (!_frameOpen || !_shouldRender || !std::isfinite(scale))
+        return;
+
+    scale = std::clamp(scale, 0.05f, 4.0f);
+    for (size_t eye = 0; eye < kEyeCount; ++eye)
+    {
+        // The game camera works in tangent space. Adjust each asymmetric side
+        // independently and submit the same resulting FOV to the compositor.
+        const XrFovf& source = _views[eye].fov;
+        XrFovf& target = _projectionViews[eye].fov;
+        target.angleLeft = std::atan(std::tan(source.angleLeft) * scale);
+        target.angleRight = std::atan(std::tan(source.angleRight) * scale);
+        target.angleUp = std::atan(std::tan(source.angleUp) * scale);
+        target.angleDown = std::atan(std::tan(source.angleDown) * scale);
+    }
+}
+
 bool OpenXRGL::BeginEye(size_t eye)
 {
     if (!_frameOpen || !_shouldRender || eye >= kEyeCount || !_swapchains[eye].acquired)

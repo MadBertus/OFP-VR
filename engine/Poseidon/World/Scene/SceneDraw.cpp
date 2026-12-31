@@ -19,6 +19,7 @@
 #include <Poseidon/Foundation/Memory/CheckMem.hpp>
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -542,6 +543,18 @@ void Scene::ObjectsDrawn(bool clearActiveLights)
             }
         }
     }
+    if (_stereoLodReferenceValid && clearActiveLights)
+    {
+        // Update visibility history only after the second eye has completed.
+        // The first eye's decision is reused by the second eye, so this state
+        // represents one complete submitted stereo frame.
+        for (int i = 0; i < _drawObjects.Size(); ++i)
+        {
+            SortObject* object = _drawObjects[i];
+            if (object->object)
+                object->object->SetVisibleLastVRFrame(object->drawLOD != LOD_INVISIBLE);
+        }
+    }
     if (clearActiveLights)
     {
         _aLights.Resize(0);
@@ -549,7 +562,8 @@ void Scene::ObjectsDrawn(bool clearActiveLights)
 }
 
 int Scene::LevelFromDistance2(LODShape* shape, float distance2, float oScale, Vector3Par direction,
-                              Vector3Par viewDirection)
+                              Vector3Par viewDirection, bool wasVisibleLastVRFrame,
+                              bool applyVisibilityHysteresis)
 {
     // if pixel size is lower than 2, object can be considered invisible
     // size in pixels is
@@ -561,7 +575,12 @@ int Scene::LevelFromDistance2(LODShape* shape, float distance2, float oScale, Ve
         return LOD_INVISIBLE;
     }
 
-    float pixelLimit = 0.125;
+    // Use a small dead band around the sub-pixel disappearance threshold in
+    // VR. Previous visibility is per object and updated after both eyes, which
+    // avoids a one-frame flicker without making ordinary LOD choices eye-local.
+    float pixelLimit = 0.125f;
+    if (_stereoLodReferenceValid && applyVisibilityHysteresis)
+        pixelLimit = wasVisibleLastVRFrame ? 0.115f : 0.135f;
     float detail2 = distance2 * Square(_lodInvWidth);
 
     if (Square(diameter) < Square(pixelLimit * scale) * detail2)
@@ -733,7 +752,9 @@ int Scene::AdjustComplexity(SortObjectList& objs)
         else
         {
             int drawLevel =
-                LevelFromDistance2(shape, oi->distance2, obj->Scale(), obj->Direction(), _camera->Direction());
+                LevelFromDistance2(shape, oi->distance2, obj->Scale(), obj->Direction(), _camera->Direction(),
+                                   _stereoLodReferenceValid && obj->WasVisibleLastVRFrame(),
+                                   _stereoLodReferenceValid);
             if (drawLevel != LOD_INVISIBLE)
             {
 #if _ENABLE_CHEATS
@@ -1194,11 +1215,14 @@ static inline int Complexity(LODShape* lShape, int level)
     return lShape->Level(level)->NFaces();
 }
 
-static int FindLevelWithComplexity(LODShape* lShape, float complexity, float maxDif)
+static int FindLevelWithComplexity(LODShape* lShape, float complexity, float maxDif,
+                                   bool allowClosestFallback = false)
 {
     PoseidonAssert(complexity >= 0);
     int bestI = -1;
     float bestDif = maxDif;
+    int closestI = -1;
+    float closestDif = std::numeric_limits<float>::max();
     for (int i = 0; i < lShape->NLevels(); i++)
     {
         float resol = lShape->Resolution(i);
@@ -1206,13 +1230,22 @@ static int FindLevelWithComplexity(LODShape* lShape, float complexity, float max
             break;
         int lComplex = Complexity(lShape, i);
         float dif = fabs(complexity - lComplex);
+        if (dif < closestDif)
+        {
+            closestDif = dif;
+            closestI = i;
+        }
         if (bestDif > dif)
         {
             bestDif = dif;
             bestI = i;
         }
     }
-    return bestI;
+    // The adaptive complexity target may land between two authored LOD sizes.
+    // Flat mode keeps its legacy cutoff, but in VR a candidate already accepted
+    // by the stereo frustum must not vanish just because neither LOD is close
+    // enough to the current polygon budget. Prefer the closest drawable LOD.
+    return bestI >= 0 || !allowClosestFallback ? bestI : closestI;
 }
 
 static int FindShadowLevelWithComplexity(LODShape* lShape, float complexity, float maxDif)
@@ -1387,7 +1420,8 @@ void Scene::AdjustComplexity()
             LODShape* lShape = obj->GetShape();
             float area = CoveredArea(obj, oi->distance2, obj->Scale());
             float oComplexity = area * density;
-            int level = FindLevelWithComplexity(lShape, oComplexity, oComplexity * 1.5f + 200);
+            int level = FindLevelWithComplexity(lShape, oComplexity, oComplexity * 1.5f + 200,
+                                                _stereoLodReferenceValid);
             if (level < 0)
             {
                 oi->drawLOD = LOD_INVISIBLE;
@@ -1501,6 +1535,8 @@ void Scene::DrawObjectsAndShadowsPass1()
         }
         else
         {
+            if (_stereoLodReferenceValid && sObj->object)
+                sObj->object->SetVisibleLastVRFrame(false);
             sObj->object->SetInList(nullptr); // removed from the list
         }
     }

@@ -464,7 +464,13 @@ void TitleEffectBlackFaded::Draw()
     Rect2DAbs rect;
     rect.x = 0, rect.y = 0;
     rect.w = GEngine->Width(), rect.h = GEngine->Height();
+    // Mission black/colour fades must cover the complete tracked eye. Title
+    // text and authored title controls stay on the legacy UI plane, so switch
+    // projection only for this full-screen quad and restore it before drawing
+    // the rest of the effect.
+    GEngine->SetXRHeadLockedOverlay(true);
     GEngine->Draw2D(pars, rect);
+    GEngine->SetXRHeadLockedOverlay(false);
     base::Draw();
 }
 

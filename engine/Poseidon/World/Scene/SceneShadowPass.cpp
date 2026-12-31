@@ -350,7 +350,9 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
             {
                 continue;
             }
-            const float pdist2 = ptrans.Position().Distance2(camPos);
+            const float pdist2 = HasStereoLODReference()
+                                     ? StereoLODReferencePosition().Distance2Inline(ptrans.Position())
+                                     : ptrans.Position().Distance2(camPos);
             int plevel =
                 LevelFromDistance2(pshape, pdist2, ptrans.Scale(), ptrans.Direction(), GetCamera()->Direction());
             if (plevel == LOD_INVISIBLE)

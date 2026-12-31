@@ -829,17 +829,22 @@ void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
     }
 
     // Weapon proxies are rebuilt from their RTM selection after the body
-    // vertex matrices have been applied. Carry the right hand's VR delta
-    // into that independent proxy transform so weapon and aim points use
-    // the same tracked pose as pruka. The roura proxy is adjusted only while
-    // a secondary-slot weapon is selected, leaving a stowed launcher in place.
-    bool secondaryWeaponSelected = false;
+    // vertex matrices have been applied. Only carry the right-hand VR delta
+    // into a weapon that its current animation has actually brought into the
+    // hands; stowed weapons keep following their back/holster animation.
+    bool primaryWeaponInHand = false;
+    bool secondaryWeaponInHand = false;
+    bool handGunInHand = false;
     if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
     {
         const WeaponType* selectedWeapon = GetMagazineSlot(_currentWeapon)._weapon;
-        secondaryWeaponSelected = selectedWeapon &&
-                                  (selectedWeapon->_weaponType & MaskSlotSecondary) &&
-                                  !(selectedWeapon->_weaponType & MaskSlotPrimary);
+        if (selectedWeapon && IsSelectedWeaponInHand())
+        {
+            handGunInHand = (selectedWeapon->_weaponType & MaskSlotHandGun) != 0;
+            secondaryWeaponInHand = (selectedWeapon->_weaponType & MaskSlotSecondary) &&
+                                    !(selectedWeapon->_weaponType & MaskSlotPrimary);
+            primaryWeaponInHand = (selectedWeapon->_weaponType & MaskSlotPrimary) && !secondaryWeaponInHand;
+        }
     }
     const Matrix4* vrHandDelta = nullptr;
     if (level >= 0 && level < MAX_LOD_LEVELS && _vrRightHandPoseValid[level])
@@ -851,8 +856,9 @@ void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
         vrHandDelta = &_vrRightHandDeltaLatest;
     }
     if (vrHandDelta &&
-        (matIndex == type->_gunMatIndex || matIndex == type->_rightHandMatIndex ||
-         (secondaryWeaponSelected && matIndex == type->_rpgMatIndex)))
+        ((matIndex == type->_rightHandMatIndex && (ShowItemInRightHand() || handGunInHand)) ||
+         (primaryWeaponInHand && matIndex == type->_gunMatIndex) ||
+         (secondaryWeaponInHand && matIndex == type->_rpgMatIndex)))
     {
         mat = *vrHandDelta * mat;
     }

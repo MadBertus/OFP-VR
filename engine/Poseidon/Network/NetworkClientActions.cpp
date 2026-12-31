@@ -2118,12 +2118,16 @@ void NetworkClient::SetVoiceChannel(int channel, RefArray<NetworkObject>& units)
 
 int NetworkClient::SendVoiceTestTone(int frames, int amplitude)
 {
-    _voiceChannel = CCDirect;
-    SetVoiceChannelMessage msg(CCDirect);
-    SendMsg(&msg, NMFGuaranteed);
-    if (_client)
+    if (!_client)
+        return 0;
+    if (_voiceChannel == CCNone)
+    {
+        _voiceChannel = CCDirect;
+        SetVoiceChannelMessage msg(CCDirect);
+        SendMsg(&msg, NMFGuaranteed);
         _client->SetVoiceChannel(CCDirect);
-    return _client ? _client->SendVoiceTestTone(frames, amplitude) : 0;
+    }
+    return _client->SendVoiceTestTone(frames, amplitude);
 }
 
 void NetworkClient::GetVoiceSpeakers(AutoArray<NetVoiceSpeakerInfo, Poseidon::Foundation::MemAllocSA>& speakers) const
@@ -2343,8 +2347,13 @@ void NetworkClient::EstimateBandwidth(int& nMsgMax, int& nBytesMax)
     }
     else
     {
-        int nMsg = 0;
-        int nBytes = 0;
+        int nMsg = 0, nBytes = 0, nMsgG = 0, nBytesG = 0;
+        _client->GetSendQueueInfo(nMsg, nBytes, nMsgG, nBytesG);
+        if (nMsgG > 0)
+        {
+            nMsg += nMsgG;
+            nBytes += nBytesG;
+        }
         /*
           #if _ENABLE_CHEATS
             if (outputDiags == 1 && nMsg > 0) snprintf(output, sizeof(output), "Waiting (%d, %d); ", nBytes, nMsg);

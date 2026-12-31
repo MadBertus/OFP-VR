@@ -16,6 +16,7 @@
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
+#include <algorithm>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -350,6 +351,10 @@ struct SDLRumble
     float engineMag = 0;
     float weaponBegMag = 0, weaponEndMag = 0;
     uint32_t weaponStart = 0, weaponEnd = 0;
+    float impactLeftMag = 0, impactRightMag = 0;
+    uint32_t impactEnd = 0;
+    bool vrPlayerDead = false;
+    uint32_t deathPulseEnd = 0;
 
     void SetEngine(float mag) { engineMag = fabsf(mag); }
 
@@ -359,6 +364,37 @@ struct SDLRumble
         weaponEndMag = fabsf(end);
         weaponStart = SDL_GetTicks();
         weaponEnd = weaponStart + (uint32_t)(duration * 1000.f);
+    }
+
+    void PlayImpact(float left, float right, float duration)
+    {
+        const uint32_t now = SDL_GetTicks();
+        if (now >= impactEnd)
+            impactLeftMag = impactRightMag = 0.0f;
+        impactLeftMag = fmaxf(impactLeftMag, fminf(1.0f, fabsf(left)));
+        impactRightMag = fmaxf(impactRightMag, fminf(1.0f, fabsf(right)));
+        impactEnd = std::max(impactEnd, now + (uint32_t)(fmaxf(0.05f, duration) * 1000.0f));
+    }
+
+    void SetVRPlayerDead(bool dead)
+    {
+        if (dead == vrPlayerDead)
+            return;
+
+        vrPlayerDead = dead;
+        if (dead)
+        {
+            // Hold maximum rumble briefly, then let the next update stop both
+            // actuators in one step. Do not let engine/recoil events restart it.
+            impactLeftMag = impactRightMag = 0.0f;
+            impactEnd = 0;
+            weaponEnd = 0;
+            deathPulseEnd = SDL_GetTicks() + 220;
+        }
+        else
+        {
+            deathPulseEnd = 0;
+        }
     }
 
     void Update(SDL_Gamepad* g)
@@ -382,10 +418,46 @@ struct SDLRumble
             right = 0;
         else if (right < 0.10f)
             right = 0.10f;
+        if (vrPlayerDead)
+        {
+            const bool deathPulseActive = now < deathPulseEnd;
+            left = right = deathPulseActive ? 1.0f : 0.0f;
+        }
         left = fminf(left, 1.0f);
         right = fminf(right, 1.0f);
         if (GEngine)
-            GEngine->SetXRHaptics(left, right, 0.05f);
+        {
+            if (vrPlayerDead)
+            {
+                const bool deathPulseActive = now < deathPulseEnd;
+                GEngine->SetXRHaptics(deathPulseActive ? 1.0f : 0.0f,
+                                      deathPulseActive ? 1.0f : 0.0f, 0.05f);
+            }
+            else
+            {
+                float impactLeft = 0.0f;
+                float impactRight = 0.0f;
+                if (now < impactEnd)
+                {
+                    impactLeft = impactLeftMag;
+                    impactRight = impactRightMag;
+                }
+                else
+                {
+                    impactLeftMag = impactRightMag = 0.0f;
+                    impactEnd = 0;
+                }
+
+                // Vehicle engine vibration follows the same sound-derived
+                // engine magnitude sent by Transport::PerformFF. Weapon recoil
+                // is routed only to the right VR hand; legacy gamepad rumble
+                // above keeps its original two-motor behavior.
+                const float engineHaptic = fminf(0.65f, engineMag * 5.0f);
+                const float xrLeft = fmaxf(engineHaptic, impactLeft);
+                const float xrRight = fmaxf(fmaxf(engineHaptic, weaponMag), impactRight);
+                GEngine->SetXRHaptics(xrLeft, xrRight, 0.05f);
+            }
+        }
         if (g)
             SDL_RumbleGamepad(g, (uint16_t)(left * 65535.f), (uint16_t)(right * 65535.f), 50);
     }
@@ -399,6 +471,14 @@ void SDLGamepad_SetEngine(float mag)
 void SDLGamepad_PlayRamp(float beg, float end, float dur)
 {
     sRumble.PlayRamp(beg, end, dur);
+}
+void SDLGamepad_PlayImpact(float left, float right, float dur)
+{
+    sRumble.PlayImpact(left, right, dur);
+}
+void SDLGamepad_SetVRPlayerDead(bool dead)
+{
+    sRumble.SetVRPlayerDead(dead);
 }
 
 static float ApplyDeadzone(float val, float dz)

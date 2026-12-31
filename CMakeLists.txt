@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 
 project(OFP-VR
-    VERSION 0.133
+    VERSION 0.138
     LANGUAGES CXX C
     DESCRIPTION "OFP-VR, an OpenXR-focused fork based on CWR-CE"
 )
@@ -247,6 +247,7 @@ endif()
 add_subdirectory(apps/cwr/Game)
 add_subdirectory(apps/cwr/GameDemo)
 add_subdirectory(apps/tools/Tools)
+add_subdirectory(apps/tools/NetTest)
 add_subdirectory(apps/tools/TcPbo)
 add_subdirectory(apps/tools/TcLister)
 add_subdirectory(apps/tools/Studio)

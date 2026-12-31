@@ -29,6 +29,8 @@
 using namespace Poseidon;
 extern void SDLGamepad_SetEngine(float mag);
 extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
+extern void SDLGamepad_PlayImpact(float left, float right, float dur);
+extern void SDLGamepad_SetVRPlayerDead(bool dead);
 #include <Poseidon/Graphics/Rendering/Primitives/ClipVert.hpp>
 
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -141,6 +143,44 @@ void World::TriggerVRTransition()
 {
     if (USER_CONFIG.vrTransitionFrames && GEngine && GEngine->IsStereoModeRequested())
         _vrTransitionRemaining = 0.22f;
+}
+
+void World::ApplyVRExplosionHaptics(Vector3Par position, float indirectRange, float blastStrength)
+{
+    if (!GEngine || !GEngine->IsStereoModeRequested() || !GetRealPlayer())
+        return;
+
+    const XRInputSource& xr = InputSubsystem::Instance().GetXRInputSource();
+    if (!xr.active)
+        return;
+
+    // Blast haptics fall off independently for each tracked hand. The range is
+    // based on the ammo's gameplay blast range, with a small minimum so a
+    // nearby low-damage explosion can still be felt.
+    const float radius = std::clamp(indirectRange * 1.5f, 4.0f, 30.0f);
+    const float size = std::clamp(0.3f + blastStrength * 0.01f, 0.3f, 1.0f);
+    const Matrix4& base = GetStereoBaseCameraTransform();
+    float handAmplitude[2] = {0.0f, 0.0f};
+
+    for (size_t i = 0; i < xr.hands.size(); ++i)
+    {
+        const XRHandInput& hand = xr.hands[i];
+        if (!hand.active || !hand.gripPoseValid)
+            continue;
+
+        const Vector3 handLocal(hand.gripPosition[0], hand.gripPosition[1], hand.gripPosition[2]);
+        const Vector3 handWorld = base.FastTransform(handLocal);
+        const float distance = std::sqrt(handWorld.Distance2(position));
+        if (distance >= radius)
+            continue;
+
+        const float proximity = std::clamp(1.0f - distance / radius, 0.0f, 1.0f);
+        handAmplitude[i] = size * proximity * proximity;
+    }
+
+    if (handAmplitude[0] > 0.01f || handAmplitude[1] > 0.01f)
+        SDLGamepad_PlayImpact(handAmplitude[0], handAmplitude[1], 0.07f + 0.11f *
+                              std::max(handAmplitude[0], handAmplitude[1]));
 }
 
 void World::Simulate(float deltaT, bool& enableDraw)
@@ -959,7 +999,16 @@ void World::Simulate(float deltaT, bool& enableDraw)
             SDLGamepad_SetEngine(0);
         }
     }
+    else
+    {
+        // Clear the last vehicle's sound-derived vibration after dismounting.
+        SDLGamepad_SetEngine(0);
+    }
 
+    // The flat camera FOV is calculated below by the legacy game camera code.
+    // Keep its scalar for the later XR pass, whose runtime FOV would otherwise
+    // erase camSetFOV, camera zoom actions, and weapon optics magnification.
+    float stereoProjectionGameFov = 0.85f;
     {
         SimulateScripts();
 
@@ -1426,6 +1475,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         Glob.fullDropDownChange = 0;
 
         // normal soldier fov is about 0.85
+        stereoProjectionGameFov = std::isfinite(fov) ? fov : 0.85f;
         float cNear = 0.067f / fov;
         saturate(cNear, 0.07f, 0.2f);
         camera.SetPerspectiveForView(GEngine, cNear, _scene.GetFogMaxRange(), fov);
@@ -1544,6 +1594,24 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
     std::array<StereoEyeView, 2> stereoViews{};
     bool stereoFrame = enableDraw && GEngine->BeginStereoFrame(stereoViews);
+    if (stereoFrame)
+    {
+        // Legacy game FOV values are tangent-space camera scales. Keep 0.85
+        // (the engine's normal soldier FOV) as the neutral VR view, while
+        // preserving narrower cutscene and optic FOVs as real binocular zoom.
+        constexpr float kNormalGameCameraFov = 0.85f;
+        const float projectionScale = USER_CONFIG.vrFovMode == 1
+                                          ? std::clamp(stereoProjectionGameFov / kNormalGameCameraFov, 0.05f, 4.0f)
+                                          : 1.0f;
+        for (StereoEyeView& view : stereoViews)
+        {
+            view.left *= projectionScale;
+            view.right *= projectionScale;
+            view.up *= projectionScale;
+            view.down *= projectionScale;
+        }
+        GEngine->SetStereoProjectionScale(projectionScale);
+    }
     if (stereoFrame && !GEngine->BeginStereoEye(0))
     {
         GEngine->EndStereoFrame();
@@ -1726,14 +1794,17 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _scene.ClearStereoLODReference();
         }
 
-        const std::string& aimingEye = Poseidon::GetAimingEye();
-        const bool maskAimingEye = stereoFrame && !USER_CONFIG.vrMonoscopic && _camType == CamGunner &&
-                                   ((renderEye == 0 && aimingEye == "right") ||
-                                    (renderEye == 1 && aimingEye == "left"));
+        const Man* opticsMan = _camType == CamGunner ? dyn_cast<Man>(CameraOn()) : nullptr;
+        const bool infantryScopedView = opticsMan && !opticsMan->BinocularSelected();
+        const int opticsEye = USER_CONFIG.vrOpticsAimMode == 0
+                                  ? USER_CONFIG.vrDominantEye
+                                  : (Poseidon::GetAimingEye() == "right" ? 1 : 0);
+        const bool maskAimingEye = stereoFrame && !USER_CONFIG.vrMonoscopic && infantryScopedView &&
+                                   static_cast<int>(renderEye) != opticsEye;
         if (maskAimingEye)
         {
-            // Legacy optics are authored for one eye. Keep the right eye's
-            // reticle/scope unchanged and suppress the duplicate in the left.
+            // Infantry sight overlays stay in the selected eye. Binoculars and
+            // mounted vehicle optics render in both eyes without an eye mask.
             GEngine->InitDraw(true, PackedColor(0));
             GEngine->FinishDraw();
             GEngine->EndStereoEye(renderEye);
@@ -1916,7 +1987,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 GEngine->EnableReorderQueues(false);
                 GEngine->FlushQueues();
 
-                _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount);
+                _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount || USER_CONFIG.vrMonoscopic);
                 GEngine->FlushQueues();
 
                 // Frame validation — ExtractSceneInputs → BuildFrame →
@@ -1949,7 +2020,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _scene.EndObjects(); // prepare objects for drawing
             _scene.DrawObjectsAndShadowsPass1();
             _scene.DrawObjectsAndShadowsPass2();
-            _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount);
+            _scene.ObjectsDrawn(!stereoFrame || renderEye + 1 == renderEyeCount || USER_CONFIG.vrMonoscopic);
 
             // Frame validation — ExtractSceneInputs → BuildFrame →
             // ValidateFrame + runtime checks.  The wrapper lives in
@@ -1987,6 +2058,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
     const bool vrControllerCutsceneActive = vrCutsceneActive && !vrMainMenuBackground;
     const bool vrPlayerDead = realPlayer &&
         (!realPlayer->Brain() || realPlayer->Brain()->GetLifeState() == AIUnit::LSDead);
+    const bool vrPlayerConfirmedDead = realPlayer && realPlayer->Brain() &&
+                                       realPlayer->Brain()->GetLifeState() == AIUnit::LSDead;
+    SDLGamepad_SetVRPlayerDead(GEngine && GEngine->IsStereoModeRequested() && vrPlayerConfirmedDead);
     // Hide the controller meshes and their thick 3D aim ray until their pose
     // is reliable throughout cutscenes. XR input and the separate UI cursor
     // remain active; this only disables the controller visual pass.
@@ -2148,7 +2222,16 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // Bring the mask in at lower walking speeds while preserving the full
         // stick range. A shared envelope below prevents small speed samples
         // from blinking across the draw/no-draw threshold.
-        const float speedFactor = std::max(std::min(1.0f, vignetteSpeed / 2.5f), movementInputFactor);
+        const float vignetteSensitivity = std::isfinite(USER_CONFIG.vrVignetteSensitivity)
+                                              ? std::clamp(USER_CONFIG.vrVignetteSensitivity, 0.0f, 0.8f)
+                                              : 0.0f;
+        const float baseSpeedFactor = std::max(std::min(1.0f, vignetteSpeed / 2.5f), movementInputFactor);
+        // Sensitivity is a movement threshold, not an opacity multiplier:
+        // below it the vignette stays clear, then ramps to full response at
+        // maximum movement. Zero keeps the former immediate response.
+        const float speedFactor = std::clamp((baseSpeedFactor - vignetteSensitivity) /
+                                                 (1.0f - vignetteSensitivity),
+                                             0.0f, 1.0f);
         // Use the same attack, hold, and release rules for normal locomotion
         // and cutscene-camera motion. Update once per stereo frame so both
         // eyes receive identical strength and release time.

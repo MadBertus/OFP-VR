@@ -377,6 +377,8 @@ class World
 
 	void SetActiveChannels();
 	void TriggerVRTransition();
+	// Route a nearby blast to each tracked controller using hand-to-blast distance.
+	void ApplyVRExplosionHaptics(Vector3Par position, float indirectRange, float blastStrength);
 
 	private: // no copy possible
 	World(); // no default constructor

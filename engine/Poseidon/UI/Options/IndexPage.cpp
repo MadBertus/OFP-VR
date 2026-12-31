@@ -10,7 +10,7 @@
 #include <Poseidon/UI/Options/DifficultyPage.hpp>
 #include <Poseidon/UI/Options/GraphicsPage.hpp>
 #include <Poseidon/UI/Options/GamePage.hpp>
-#include <Poseidon/UI/Options/VR/VRSettingsPage.hpp>
+#include <Poseidon/UI/Options/VR/VRSettingsMenuPage.hpp>
 
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/UI/DisplayUI.hpp>
@@ -38,10 +38,7 @@ void RefreshIndexLayout(OptionsShell& shell)
 
     const bool showCredits = shell.ShouldShowCredits();
     const bool showVrSettings = GEngine && GEngine->IsStereoModeRequested();
-    if (auto* credits = shell.GetCtrl(1105))
-        credits->ShowCtrl(true);
-    if (auto* close = shell.GetCtrl(1106))
-        close->ShowCtrl(showCredits);
+    auto* notebook = shell.GetNotebook();
 
     setNavText(1101, LocalizeString("STR_DISP_MAIN_OPT_AUDIO"));
     setNavText(1102, LocalizeString("STR_DISP_MAIN_OPT_DISPLAY"));
@@ -51,9 +48,19 @@ void RefreshIndexLayout(OptionsShell& shell)
     setNavText(1108, LocalizeString("STR_DISP_OPTIONS_DIFFICULTY"));
     setNavText(1105, showVrSettings ? "VR settings"
                                     : LocalizeString(showCredits ? "STR_DISP_MAIN_CREDITS" : "STR_DISP_CLOSE"));
-    setNavText(1106, LocalizeString("STR_DISP_CLOSE"));
-    if (auto* close = shell.GetCtrl(1106))
-        close->ShowCtrl(showCredits || showVrSettings);
+    if (notebook)
+    {
+        if (IControl* creditsOrSettings = notebook->GetCtrl(1105))
+            creditsOrSettings->ShowCtrl(true);
+        if (IControl* close = notebook->GetCtrl(1106))
+        {
+            setNavText(1106, LocalizeString("STR_DISP_CLOSE"));
+            close->ShowCtrl(showCredits || showVrSettings);
+        }
+        // Keep this top-level list at its authored eight-row layout. The VR
+        // button opens a separate four-row category menu so VR entries never
+        // collide with the existing controls or Back item.
+    }
 }
 } // namespace
 
@@ -64,12 +71,24 @@ const char* IndexPage::TitleText() const
 
 void IndexPage::Mount(OptionsShell& shell)
 {
+    const bool showVrSettings = GEngine && GEngine->IsStereoModeRequested();
+    const bool showCredits = shell.ShouldShowCredits();
+    if (showCredits || showVrSettings)
+        SetCycle(kFlatCycle, kFlatCycleSize);
+    else
+        SetCycle(kFlatNoCreditsCycle, kFlatNoCreditsCycleSize);
     OptionsPage::Mount(shell);
     RefreshIndexLayout(shell);
 }
 
 void IndexPage::OnReshown(OptionsShell& shell)
 {
+    const bool showVrSettings = GEngine && GEngine->IsStereoModeRequested();
+    const bool showCredits = shell.ShouldShowCredits();
+    if (showCredits || showVrSettings)
+        SetCycle(kFlatCycle, kFlatCycleSize);
+    else
+        SetCycle(kFlatNoCreditsCycle, kFlatNoCreditsCycleSize);
     RefreshIndexLayout(shell);
     // Chain to the base so focus memory restores the last-clicked nav
     // row when popping back from a child page (Audio/Display/.../Game).
@@ -98,10 +117,10 @@ bool IndexPage::OnNav(OptionsShell& shell, int idc)
         case 1108: // Difficulty
             shell.PushPage(std::make_unique<DifficultyPage>());
             return true;
-        case 1105: // Credits / Close
+        case 1105: // Credits / VR settings / Close
             if (GEngine && GEngine->IsStereoModeRequested())
             {
-                shell.PushPage(std::make_unique<VRSettingsPage>());
+                shell.PushPage(std::make_unique<VRSettingsMenuPage>());
                 return true;
             }
             if (!shell.ShouldShowCredits())

@@ -155,8 +155,12 @@ void EngineGL33::InitDraw(bool clear, PackedColor color)
         clearMask |= GL_COLOR_BUFFER_BIT;
     Poseidon::render::clear::WithMask(clearMask);
 
-    if (_textBank)
+    if (_textBank && (!_xrEyeFramebuffer || !_xrStereoTextFrameOpen))
+    {
         _textBank->StartFrame();
+        if (_xrEyeFramebuffer)
+            _xrStereoTextFrameOpen = true;
+    }
 
     // Invalidate the material/light cache at frame start so it never lives across
     // frames. Within a frame the cache key (material + DisableSun + light-list
@@ -192,7 +196,13 @@ void EngineGL33::FinishDraw()
         EndWorldViewport();
         // The active pass debug group must not span the swap.
         ClosePassDebugGroup();
-        base::FinishDraw();
+        // In stereo, FinishDraw closes one eye pass. The base engine's frame
+        // clock and counter are advanced once in EndStereoFrame after both
+        // eye images have been submitted.
+        if (!_xrEyeFramebuffer)
+            base::FinishDraw();
+        else
+            _xrStereoFrameStatsPending = true;
         base::DrawFinishTexts();
 
         CloseAllQueues(_queueNo);
@@ -212,7 +222,7 @@ void EngineGL33::FinishDraw()
         _frameOpen = false;
         DiscardVB();
 
-        if (_textBank)
+        if (_textBank && !_xrEyeFramebuffer)
             _textBank->FinishFrame();
     }
 }

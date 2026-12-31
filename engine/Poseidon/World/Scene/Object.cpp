@@ -944,7 +944,10 @@ void Object::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transfor
         {
             continue;
         }
-        int level = GScene->LevelFromDistance2(pshape, dist2, pTransform.Scale(), pTransform.Direction(),
+        const float proxyDistance2 = GScene->HasStereoLODReference()
+                                         ? GScene->StereoLODReferencePosition().Distance2Inline(pTransform.Position())
+                                         : dist2;
+        int level = GScene->LevelFromDistance2(pshape, proxyDistance2, pTransform.Scale(), pTransform.Direction(),
                                                GScene->GetCamera()->Direction());
         if (level == LOD_INVISIBLE)
         {
@@ -1113,7 +1116,10 @@ int Object::GetProxyComplexity(int level, const FrameBase& pos, float dist2) con
         {
             continue;
         }
-        int level = GScene->LevelFromDistance2(pshape, dist2, pTransform.Scale(), pTransform.Direction(),
+        const float proxyDistance2 = GScene->HasStereoLODReference()
+                                         ? GScene->StereoLODReferencePosition().Distance2Inline(pTransform.Position())
+                                         : dist2;
+        int level = GScene->LevelFromDistance2(pshape, proxyDistance2, pTransform.Scale(), pTransform.Direction(),
                                                GScene->GetCamera()->Direction());
         if (level == LOD_INVISIBLE)
         {

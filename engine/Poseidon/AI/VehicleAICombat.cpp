@@ -10,6 +10,7 @@
 #include <Poseidon/Audio/Core/WaveLifecycle.hpp>
 #include <float.h>
 #include <limits.h>
+#include <algorithm>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
@@ -48,6 +49,7 @@
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
 
 extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
+extern void SDLGamepad_PlayImpact(float left, float right, float dur);
 
 namespace Poseidon
 {
@@ -1026,6 +1028,18 @@ float EntityAI::GetRecoilFactor() const
 
 void EntityAI::OnAddImpulse(Vector3Par force, Vector3Par torque)
 {
+    // Add a short two-hand thump for impacts on the vehicle currently being
+    // driven. Its strength follows impulse per unit mass; other entities keep
+    // the existing recoil/force-feedback behavior below.
+    if (GWorld && this == GWorld->CameraOn() && dyn_cast<Transport>(this) && GEngine &&
+        GEngine->IsStereoModeRequested())
+    {
+        float impact = force.Size() * GetInvMass() * 0.3f;
+        saturate(impact, 0.0f, 1.0f);
+        if (impact > 0.05f)
+            SDLGamepad_PlayImpact(impact, impact, 0.08f + impact * 0.12f);
+    }
+
     // construct artificial recoil effect based on impulse
     // offset is based on force?
     // angle on torque?
@@ -2345,6 +2359,17 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     }
 
     const AmmoType* type = mode ? mode->_ammo : nullptr;
+    // Scale each local player-fired pulse by the shot's configured damage.
+    // The square-root response keeps light rounds perceptible while giving
+    // heavy cannon and explosive rounds a clearly stronger hit.
+    if (GWorld && this == GWorld->CameraOn() && GEngine && GEngine->IsStereoModeRequested())
+    {
+        const float shotPower = type ? std::max(type->hit, type->indirectHit) : 0.0f;
+        const float normalizedPower = std::clamp(shotPower / 250.0f, 0.0f, 1.0f);
+        const float pulseStrength = 0.2f + 0.8f * std::sqrt(normalizedPower);
+        SDLGamepad_PlayImpact(0.0f, pulseStrength, 0.055f);
+    }
+
     if (type)
     {
         _shootVisible = type->visibleFire;

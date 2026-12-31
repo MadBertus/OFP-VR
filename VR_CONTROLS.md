@@ -74,7 +74,7 @@ from that file the next time settings are saved.
 | `vrMonoscopic` | `0` | `1` renders the centered view once and submits the identical image to both eyes. |
 | `vrFixedFoveation` | `0` | `1` requests centered medium foveation when the OpenXR runtime and OpenGL driver support it. Eye-tracked foveation is selected automatically when the runtime reports support. |
 | `vrMirrorEnabled` | `1` | `0` disables the optional desktop preview while VR remains active. |
-| `vrMirrorEye` | `1` | `0` mirrors the left eye to the desktop; `1` mirrors the right eye. This affects the monitor preview only. |
+| `vrMirrorEye` | `1` | `0` mirrors the left eye; `1` mirrors the right eye; `2` shows both eyes side-by-side. This affects the monitor preview only. |
 | `vrOpticsAimMode` | `0` | `0` moves and downsizes the right-eye irons/scope overlay toward the tracked weapon barrel, keeping it inside the eye view; `1` keeps the overlay centered and temporarily aligns the rendered weapon with the HMD view while optics are active. |
 
 Action-menu scrolling consumes large right-thumbstick Y deflections one entry

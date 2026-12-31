@@ -1362,6 +1362,27 @@ bool Man::IsPrimaryWeaponInMove() const
     return (actPos == ManPosLying || actPos == ManPosCrouch || actPos == ManPosCombat);
 }
 
+bool Man::IsSelectedWeaponInHand() const
+{
+    // The animation state distinguishes held combat poses from ManPosStand,
+    // where the primary weapon is slung on the back, even if it stays selected.
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+        return false;
+
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (!weapon)
+        return false;
+
+    if (weapon->_weaponType & MaskSlotHandGun)
+        return IsHandGunInMove();
+    if ((weapon->_weaponType & MaskSlotSecondary) && !(weapon->_weaponType & MaskSlotPrimary))
+        return LauncherSelected() && GetActUpDegree() == ManPosWeapon;
+    if (weapon->_weaponType & MaskSlotPrimary)
+        return IsPrimaryWeaponInMove();
+
+    return false;
+}
+
 const WeaponModeType* Man::GetCurrentWeaponMode() const
 {
     if (_currentWeapon < 0)

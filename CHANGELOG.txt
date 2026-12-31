@@ -6,6 +6,73 @@ summarizes the changes to CWR-CE through the 0.103-era source state.
 The inherited engine/game compatibility version stays
 CWR-CE 3.05; OFP-VR has its own version sequence.
 
+Unreleased
+----------
+- Add a Comfort setting for FOV mode: Headset keeps the runtime's normal FOV;
+  Game applies camera/cutscene FOV and configured weapon optic magnification.
+- Preserve the game camera FOV in VR, including `camSetFOV`, camera zoom, and
+  weapon optics magnification, by scaling each eye's tangent frustum and the
+  OpenXR projection FOV together.
+- Add a Both desktop mirror option that places the left and right eye renders
+  side-by-side while leaving the headset projection unchanged.
+- Move Dominant eye and Height calibration to the top of General settings, and
+  place Black transitions after Vignette threshold in Comfort settings.
+
+0.138 Alpha
+-----------
+- Keep one VR Settings entry in the main options list. It opens a submenu with
+  General, Movement, Comfort, and Back in that order.
+- Upgrade older generated `vr-settings.hpp` layouts on startup, removing the
+  VR category buttons from the top-level list.
+- Skip unavailable LOD slots when selecting a normal mesh as view angle changes.
+- Build OFP-VR 0.138 Alpha and deploy it to Remastered.
+
+0.137 Alpha
+-----------
+- Lay out VR Settings, VR Comfort Settings, VR Movement Settings, and Back
+  with equal row spacing in the options notebook. Upgrade older generated
+  `vr-settings.hpp` index blocks at startup so existing game folders get the
+  corrected layout automatically.
+- Route squared projected-size LOD selection through the standard selector,
+  which skips unavailable LOD slots instead of briefly selecting an empty
+  level as the viewing angle changes.
+- Build OFP-VR 0.137 Alpha and deploy it to Remastered.
+
+0.136 Alpha
+-----------
+- Consolidate duplicate generated options-index resource declarations at
+  startup, then fit VR settings, comfort settings, movement settings, and Back
+  inside the notebook list.
+- Reinforce map grid lines with a subtle parallel edge during stereo rendering.
+  The shared map renderer applies this to briefing, mission, and editor maps;
+  flat rendering keeps the original grid strokes.
+- Review both new Take the Car desktop captures at dense frame cadence. The
+  visible bushes, trees, and buildings stay continuous in the sampled sections;
+  the clips capture only one eye, so stereo-only disappearance remains open.
+- Build OFP-VR 0.136 Alpha with CMake/Ninja and deploy it with OpenAL32.dll to
+  Remastered.
+
+0.135 Alpha
+-----------
+- Split the VR settings into general, comfort, and movement pages. Place the
+  comfort and movement pages after VR settings and keep Back below them.
+- Reverse right-thumbstick vertical action-menu selection to match its
+  normalized up/down direction.
+- Apply the per-eye OpenXR forward-ray offset to binocular and mounted vehicle
+  optics overlays while preserving their screen-space size.
+- Draw mission black/colour fades across the full eye image, restoring the
+  head-locked HUD projection before title and subtitle text.
+- Inspect the Remastered `MC vojakW2` soldier model. Its arm sections exist,
+  but Poseidon’s skeleton has no parent hierarchy; add a stable lateral-axis
+  fallback for near-vertical arm targets.
+- Review the supplied VR capture at the reported vegetation timestamps, with
+  dense 60 fps one-second samples around representative events, and eye pairs
+  0005/0006. The sampled vegetation stays visible; the pair 0006
+  tree sits at the right-eye edge. Keep existing stereo LOD fallback and
+  shared-eye selection without adding an unverified culling change.
+- Build OFP-VR 0.135 Alpha with CMake/Ninja and deploy it with OpenAL32.dll to
+  Remastered.
+
 0.133 Alpha
 -----------
 - Update the release README and known-issues list for the current Windows x64

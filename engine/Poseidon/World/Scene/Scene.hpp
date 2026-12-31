@@ -298,6 +298,8 @@ class Scene
         }
     }
     void ClearStereoLODReference() { _stereoLodReferenceValid = false; }
+    bool HasStereoLODReference() const { return _stereoLodReferenceValid; }
+    Vector3Val StereoLODReferencePosition() const { return _stereoLodReferencePosition; }
 
     void SetConstantColor(ColorVal color) { _constantColor = color; }
     ColorVal GetConstantColor() const { return _constantColor; }
@@ -364,7 +366,8 @@ class Scene
     ShadowCache& GetShadowCache() const { return _shadowCache; }
 
     int LevelFromDistance2(LODShape* shape, float distance2, float oScale, Vector3Par direction,
-                           Vector3Par viewDirection);
+                           Vector3Par viewDirection, bool wasVisibleLastVRFrame = false,
+                           bool applyVisibilityHysteresis = false);
     int LevelShadowFromDistance2(LODShape* shape, float distance2, float oScale, Vector3Par direction,
                                  Vector3Par viewDirection);
 

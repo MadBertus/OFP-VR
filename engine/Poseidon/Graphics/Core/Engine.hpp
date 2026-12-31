@@ -451,6 +451,10 @@ class Engine : public IGraphicsEngine
     virtual void NextFrame();                             // swap frames - get ready for next frame
     // Optional stereo hooks. Backends without an HMD keep the default flat path.
     virtual bool BeginStereoFrame(std::array<StereoEyeView, 2>&) { return false; }
+    // Scale both the per-eye render frusta and their submitted XR projection
+    // FOVs together. A scale below one is a camera zoom-in; above one widens
+    // the camera view while retaining the runtime's asymmetric eye centers.
+    virtual void SetStereoProjectionScale(float) {}
     virtual bool BeginStereoEye(size_t) { return false; }
     virtual bool IsStereoRendering() const { return false; }
     virtual bool IsStereoModeRequested() const { return false; }
@@ -463,6 +467,10 @@ class Engine : public IGraphicsEngine
     // Apply a normalized NDC offset and uniform scale to the next full-eye
     // screen-space overlay while SetXRHeadLockedOverlay(true) is active.
     virtual void SetXRHeadLockedOverlayTransform(float, float, float) {}
+    // Align a head-locked overlay's center with the shared head-forward ray
+    // using the active eye's OpenXR FOV and eye position. Keeps the overlay's
+    // current screen-space size unchanged.
+    virtual void SetXRHeadLockedOverlayForwardRay() {}
     virtual bool ToggleStereoMode() { return false; }
     // Queue one full-resolution left/right OpenXR eye capture for the next
     // rendered stereo frame. Returns false when stereo mode is inactive.

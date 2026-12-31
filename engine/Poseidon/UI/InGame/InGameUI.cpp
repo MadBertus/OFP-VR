@@ -385,10 +385,12 @@ void InGameUI::ProcessActions(AIUnit* unit)
     const bool xrStickScroll = visible && xrStickMoved;
     if (xrStickScroll)
     {
+        // CWR normalizes thumbstick Y as positive down. Down advances to the
+        // next action; up moves back toward the previous action.
         if (rightHand.axes[static_cast<size_t>(XRAxis::ThumbstickY)] > 0.0f)
-            _actions.SelectPrev(false);
-        else
             _actions.SelectNext(false);
+        else
+            _actions.SelectPrev(false);
         _actions.Refresh(true);
     }
     if (input.GetActionToDo(UAPrevAction))

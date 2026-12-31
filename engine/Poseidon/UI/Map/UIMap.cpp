@@ -2011,14 +2011,29 @@ void CStaticMap::DrawGrid()
 
     float h = _sizeGrid;
 
+    // Grid lines are screen-space 3 px quads. In stereo the map is rasterized
+    // independently into each eye, so its plane can put the same thin line on
+    // different pixel phases and make a line look faint in one eye. Add a
+    // one-pixel, half-alpha edge only for the active stereo passes; this keeps
+    // the flat map unchanged and avoids changing the common line primitive.
+    const bool stereoGridReadability = GLOB_ENGINE->IsStereoRendering();
+    PackedColor stereoGridEdge = _colorGridMap;
+    stereoGridEdge.SetA8(_colorGridMap.A8() / 2);
+
     float zAct = zBeg;
     int zSign = coefY > 0 ? 1 : -1;
     for (int z = zFrom; zSign * (zTo - z) >= 0; z += zSign)
     {
         if (zAct >= _y && zAct <= _y + _h)
         {
-            GLOB_ENGINE->DrawLine(Line2DPixel(_clipRect.x, zAct * _hScreen, _clipRect.x + _clipRect.w, zAct * _hScreen),
-                                  _colorGridMap, _colorGridMap);
+            const float y = zAct * _hScreen;
+            GLOB_ENGINE->DrawLine(Line2DPixel(_clipRect.x, y, _clipRect.x + _clipRect.w, y), _colorGridMap,
+                                  _colorGridMap);
+            if (stereoGridReadability)
+            {
+                GLOB_ENGINE->DrawLine(Line2DPixel(_clipRect.x, y + 1.0f, _clipRect.x + _clipRect.w, y + 1.0f),
+                                      stereoGridEdge, stereoGridEdge);
+            }
         }
         BString<32> buffer;
         GridFormat(buffer, info->formatY, zSign == 1 ? z : z - 1);
@@ -2038,8 +2053,14 @@ void CStaticMap::DrawGrid()
     {
         if (xAct >= _x && xAct <= _x + _w)
         {
-            GLOB_ENGINE->DrawLine(Line2DPixel(xAct * _wScreen, _clipRect.y, xAct * _wScreen, _clipRect.y + _clipRect.h),
-                                  _colorGridMap, _colorGridMap);
+            const float x = xAct * _wScreen;
+            GLOB_ENGINE->DrawLine(Line2DPixel(x, _clipRect.y, x, _clipRect.y + _clipRect.h), _colorGridMap,
+                                  _colorGridMap);
+            if (stereoGridReadability)
+            {
+                GLOB_ENGINE->DrawLine(Line2DPixel(x + 1.0f, _clipRect.y, x + 1.0f, _clipRect.y + _clipRect.h),
+                                      stereoGridEdge, stereoGridEdge);
+            }
         }
         BString<32> buffer;
         GridFormat(buffer, info->formatX, xSign == 1 ? x : x - 1);

@@ -924,6 +924,7 @@ class Man: public Person
 	bool IsHandGunInMove() const;
 	bool IsPrimaryWeaponInMove() const;
 	bool IsWeaponInMove() const;
+	bool IsSelectedWeaponInHand() const;
 	//bool IsOpticsInMove() const;
 
 	bool DisableWeapons() const override;

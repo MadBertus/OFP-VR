@@ -12,8 +12,27 @@ namespace Poseidon
 class VRSettingsPage : public ScrollListPage
 {
   public:
+    enum class Group
+    {
+        General,
+        Comfort,
+        Movement,
+    };
+
+    explicit VRSettingsPage(Group group = Group::General);
     const char* TitleText() const override;
-    const char* ResourceClassName() const override { return "RscOptionsPageVRSettings"; }
+    const char* ResourceClassName() const override
+    {
+        switch (m_group)
+        {
+            case Group::Comfort:
+                return "RscOptionsPageVRComfortSettings";
+            case Group::Movement:
+                return "RscOptionsPageVRMovementSettings";
+            default:
+                return "RscOptionsPageVRSettings";
+        }
+    }
     ControllerUiScene GetControllerUiScene() const override { return MenuControllerScene(); }
     void OnReshown(OptionsShell& shell) override;
 
@@ -24,9 +43,10 @@ class VRSettingsPage : public ScrollListPage
     class SettingsProvider : public OptionsScrollList::Provider
     {
       public:
-        // Keep this order aligned with the visible VR settings list and its
-        // resource row IDs. The names replace fragile numeric row literals in
-        // the settings provider implementation.
+        explicit SettingsProvider(Group group) : m_group(group) {}
+
+        // Logical setting IDs map to the shared resource controls. SettingForRow
+        // selects the subset displayed by each settings page.
         enum Row : int
         {
             Movement,
@@ -35,25 +55,27 @@ class VRSettingsPage : public ScrollListPage
             SnapTurnAngle,
             SmoothCrouch,
             MovementVignette,
+            VignetteSensitivity,
             EyeRendering,
             UiDistance,
             FixedFoveation,
             FpsLogging,
             DesktopMirror,
             DesktopMirrorEye,
-            CaptureEyeScreenshots,
+            DebugScreenshots,
             RightControllerPitch,
             RightControllerYaw,
             RightControllerRoll,
             BlackTransitions,
-            OpticsAim,
+            DominantEye,
             LeftStickDeadzone,
             RightStickDeadzone,
             HeightCalibration,
+            FovMode,
             Count,
         };
 
-        int RowCount() const override { return Count; }
+        int RowCount() const override;
         const char* RowLabel(int row) const override;
         const char* RowDescription(int row) const override;
         OptionsScrollList::RowDef RowFor(int row) const override;
@@ -64,11 +86,27 @@ class VRSettingsPage : public ScrollListPage
         int SliderStep(int row) const override;
 
       private:
+        int SettingForRow(int row) const;
+
+        Group m_group;
         mutable std::array<std::string, 10> m_sliderText;
     };
 
+    Group m_group;
     SettingsProvider m_settings;
     OptionsScrollList::WithCloseRow m_provider{m_settings};
+};
+
+class VRComfortSettingsPage final : public VRSettingsPage
+{
+  public:
+    VRComfortSettingsPage() : VRSettingsPage(Group::Comfort) {}
+};
+
+class VRMovementSettingsPage final : public VRSettingsPage
+{
+  public:
+    VRMovementSettingsPage() : VRSettingsPage(Group::Movement) {}
 };
 
 } // namespace Poseidon
